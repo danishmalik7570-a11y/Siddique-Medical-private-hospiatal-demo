@@ -8,7 +8,8 @@
     "hms_backend": {
       "root": "hms_backend",
       "framework": "django",
-      "entrypoint": "config/wsgi.py"
+      "entrypoint": "config/wsgi.py",
+      "buildCommand": "python3 manage.py collectstatic --noinput --clear && ([ -n \"$DATABASE_URL\" ] && python3 manage.py migrate --noinput && python3 manage.py seed_demo || true)"
     }
   },
   "rewrites": [
