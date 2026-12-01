@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roles &amp; Permission Matrix | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Administration</span><span>/</span><span>Roles &amp; RBAC Matrix</span></div>
+            <h1>Dynamic Role &amp; Permission Matrix</h1>
+          </div>
+          <button type="button" id="create-role-btn" class="btn btn-primary" data-module="admin" data-action="create">
+            <span data-icon="plus" data-icon-size="16"></span> Create Custom Role
+          </button>
+        </div>
+
+        <div class="grid grid-3" style="grid-template-columns: 300px 1fr;">
+          <section class="card">
+            <div class="card-header"><h2 class="card-title">Hospital Roles</h2></div>
+            <div class="card-body" id="roles-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" id="selected-role-title">Select a Role</h2>
+                <div class="text-xs text-muted" id="selected-role-desc">Tick module permissions and save.</div>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" id="delete-role-btn" class="btn btn-danger btn-sm hidden">Delete Role</button>
+                <button type="button" id="save-matrix-btn" class="btn btn-primary btn-sm hidden">Save Permissions</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="table-responsive">
+                <table class="data-table matrix-table">
+                  <thead>
+                    <tr id="matrix-head"></tr>
+                  </thead>
+                  <tbody id="matrix-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { api } from "/assets/js/core/api.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { confirmAction, openModal } from "/assets/js/core/modal.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let metadata = { modules: [], actions: [] };
+    let roles = [];
+    let selectedRole = null;
+
+    function renderRolesList() {
+      const host = document.getElementById("roles-list");
+      host.innerHTML = roles
+        .map(
+          (r) => `
+        <button type="button" class="fb-field-chip ${selectedRole?.id === r.id ? "selected" : ""}" data-role-id="${escapeHTML(r.id)}" style="${selectedRole?.id === r.id ? "border-color: var(--color-primary); background: var(--color-primary-soft);" : ""}">
+          <div>
+            <div class="fw-600">${escapeHTML(r.name)}</div>
+            <div class="text-xs text-muted">${r.user_count} user(s)</div>
+          </div>
+          <span class="badge ${r.is_super_admin ? "badge-primary" : r.is_system ? "badge-info" : "badge-neutral"}">
+            ${r.is_super_admin ? "Super" : r.is_system ? "System" : "Custom"}
+          </span>
+        </button>`
+        )
+        .join("");
+
+      host.querySelectorAll("[data-role-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedRole = roles.find((x) => x.id === btn.dataset.roleId);
+          renderRolesList();
+          renderMatrix();
+        });
+      });
+    }
+
+    function renderMatrix() {
+      if (!selectedRole) return;
+      document.getElementById("selected-role-title").textContent = selectedRole.name;
+      document.getElementById("selected-role-desc").textContent = selectedRole.description || "Configure permissions per module.";
+
+      const saveBtn = document.getElementById("save-matrix-btn");
+      const delBtn = document.getElementById("delete-role-btn");
+      saveBtn.classList.toggle("hidden", selectedRole.is_super_admin);
+      delBtn.classList.toggle("hidden", selectedRole.is_super_admin || selectedRole.is_system);
+
+      document.getElementById("matrix-head").innerHTML =
+        `<th>HMS Module</th>` +
+        metadata.actions.map((a) => `<th>${escapeHTML(a.label)}</th>`).join("");
+
+      const matrix = selectedRole.permissions_matrix || {};
+      document.getElementById("matrix-body").innerHTML = metadata.modules
+        .map(
+          (m) => `
+        <tr>
+          <td>${escapeHTML(m.label)}</td>
+          ${metadata.actions
+            .map((a) => {
+              const checked = (matrix[m.code] || []).includes(a.code) ? "checked" : "";
+              const disabled = selectedRole.is_super_admin ? "disabled" : "";
+              return `<td><input type="checkbox" class="matrix-checkbox" data-mod="${escapeHTML(m.code)}" data-act="${escapeHTML(a.code)}" ${checked} ${disabled} /></td>`;
+            })
+            .join("")}
+        </tr>`
+        )
+        .join("");
+    }
+
+    async function loadMatrix() {
+      const resp = await api.get("/accounts/roles/matrix/");
+      metadata = resp.metadata;
+      roles = resp.roles;
+      if (!selectedRole && roles.length) selectedRole = roles[0];
+      else if (selectedRole) selectedRole = roles.find((r) => r.id === selectedRole.id) || roles[0];
+      renderRolesList();
+      renderMatrix();
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "admin", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      await loadMatrix();
+
+      document.getElementById("save-matrix-btn").addEventListener("click", async () => {
+        if (!selectedRole) return;
+        const permissions = [];
+        document.querySelectorAll("#matrix-body input:checked").forEach((cb) => {
+          permissions.push({ module: cb.dataset.mod, action: cb.dataset.act });
+        });
+        try {
+          await api.post(`/accounts/roles/${selectedRole.id}/sync-permissions/`, { permissions });
+          toast.success(`Permissions saved for ${selectedRole.name}.`);
+          await loadMatrix();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+
+      document.getElementById("delete-role-btn").addEventListener("click", async () => {
+        if (!selectedRole) return;
+        const ok = await confirmAction({ title: "Delete Custom Role", message: `Delete role '${selectedRole.name}'?` });
+        if (!ok) return;
+        try {
+          await api.delete(`/accounts/roles/${selectedRole.id}/`);
+          toast.success("Role deleted.");
+          selectedRole = null;
+          await loadMatrix();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+
+      document.getElementById("create-role-btn").addEventListener("click", () => {
+        openModal({
+          title: "Create Custom Hospital Role",
+          bodyHTML: `
+            <form id="create-role-form">
+              <div class="form-group">
+                <label class="form-label">Role Name <span class="required-mark">*</span></label>
+                <input type="text" name="name" class="form-control" required placeholder="e.g. Blood Bank Officer" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Description</label>
+                <textarea name="description" class="form-control" rows="2" placeholder="Responsibilities..."></textarea>
+              </div>
+            </form>
+          `,
+          footerHTML: `
+            <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+            <button type="submit" form="create-role-form" class="btn btn-primary">Create Role</button>
+          `,
+          onMount(backdrop, close) {
+            backdrop.querySelector("#create-role-form").addEventListener("submit", async (e) => {
+              e.preventDefault();
+              const fd = new FormData(e.target);
+              try {
+                const created = await api.post("/accounts/roles/", {
+                  name: fd.get("name").trim(),
+                  description: fd.get("description").trim(),
+                  permissions: [],
+                });
+                toast.success("Custom role created.");
+                selectedRole = created;
+                close();
+                await loadMatrix();
+              } catch (err) {
+                toast.error(err.message);
+              }
+            });
+          },
+        });
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

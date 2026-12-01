@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Waiting Area Queue Screen | Siddique Medical Hospital</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <style>
+    body {
+      background: #091b2d;
+      color: #ffffff;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+    .tv-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      padding-bottom: 1rem;
+      margin-bottom: 2rem;
+    }
+    .tv-now-card {
+      background: linear-gradient(135deg, #0d7377, #14919b);
+      border-radius: 1.25rem;
+      padding: 2.5rem;
+      text-align: center;
+      margin-bottom: 2rem;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+    }
+    .tv-token {
+      font-family: var(--font-mono);
+      font-size: 5rem;
+      font-weight: 800;
+      line-height: 1;
+      margin: 0.75rem 0;
+    }
+    .tv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+    .tv-panel {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 1rem;
+      padding: 1.5rem;
+    }
+    .tv-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 1.1rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="tv-header">
+    <div class="flex items-center gap-3">
+      <img src="/assets/img/logo.svg" alt="SMH" style="width: 48px; height: 48px;" />
+      <div>
+        <div style="font-size: 1.4rem; font-weight: 700;">Siddique Medical Hospital</div>
+        <div style="color: #93c5fd; font-size: 0.9rem;">Floor 1 OPD &amp; Triage Waiting Screen</div>
+      </div>
+    </div>
+    <div id="tv-clock" class="text-mono" style="font-size: 1.4rem; font-weight: 700;"></div>
+  </header>
+
+  <section class="tv-now-card">
+    <div style="text-transform: uppercase; letter-spacing: 0.15em; color: #ccf5f5; font-weight: 600;">Now Calling</div>
+    <div id="tv-token" class="tv-token">—</div>
+    <div id="tv-patient" style="font-size: 2rem; font-weight: 700;">Please Wait</div>
+    <div id="tv-room" style="font-size: 1.3rem; color: #e0f2fe; margin-top: 0.4rem;">—</div>
+  </section>
+
+  <section class="tv-grid">
+    <div class="tv-panel">
+      <h2 style="color: #86efac; margin-bottom: 1rem;">Ready for Doctor (Vitals Done)</h2>
+      <div id="tv-ready-list"></div>
+    </div>
+    <div class="tv-panel">
+      <h2 style="color: #fcd34d; margin-bottom: 1rem;">Waiting for Nursing Vitals</h2>
+      <div id="tv-vitals-list"></div>
+    </div>
+  </section>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+
+    function renderTv() {
+      const db = hmsData.getAll();
+      const ac = db.activeCall;
+      document.getElementById("tv-token").textContent = ac?.token || "—";
+      document.getElementById("tv-patient").textContent = ac ? ac.patientName : "No Active Call";
+      document.getElementById("tv-room").textContent = ac ? `${ac.doctor} • ${ac.room}` : "—";
+
+      const ready = db.opdQueue.filter((q) => q.status === "Ready for Doctor");
+      const vitals = db.opdQueue.filter((q) => ["Checked In", "Waiting for Vitals"].includes(q.status));
+
+      document.getElementById("tv-ready-list").innerHTML = ready.length
+        ? ready.map((q) => `<div class="tv-row"><strong class="text-mono">${escapeHTML(q.token)}</strong><span>${escapeHTML(q.patientName)}</span><span style="color:#93c5fd;">${escapeHTML(q.room || "OPD")}</span></div>`).join("")
+        : `<div style="color:#94a3b8;">No patients waiting.</div>`;
+
+      document.getElementById("tv-vitals-list").innerHTML = vitals.length
+        ? vitals.map((q) => `<div class="tv-row"><strong class="text-mono">${escapeHTML(q.token)}</strong><span>${escapeHTML(q.patientName)}</span><span style="color:#fcd34d;">Vitals Desk</span></div>`).join("")
+        : `<div style="color:#94a3b8;">Queue clear.</div>`;
+    }
+
+    setInterval(() => {
+      document.getElementById("tv-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }, 1000);
+
+    renderTv();
+    hmsData.subscribeSync(renderTv);
+  </script>
+</body>
+</html>
+

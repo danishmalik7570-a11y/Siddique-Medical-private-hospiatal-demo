@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Attendance Kiosk | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <script src="/assets/lib/html5-qrcode.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>QR Attendance Kiosk</span></div>
+            <h1>Staff QR Camera Attendance Kiosk</h1>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="start-cam-btn" class="btn btn-primary">Start Camera Scanner</button>
+            <button type="button" id="stop-cam-btn" class="btn btn-secondary hidden">Stop Camera</button>
+          </div>
+        </div>
+
+        <div class="kiosk-grid mb-6">
+          <section class="card">
+            <div class="card-header">
+              <h2 class="card-title">Live Camera / QR Scanner</h2>
+              <span class="badge badge-info">3-Min Duplicate Scan Guard</span>
+            </div>
+            <div class="card-body">
+              <div id="qr-reader" class="qr-scanner-box mb-4">
+                <div class="text-sm text-center" style="padding: 1rem;">
+                  Click <strong>Start Camera Scanner</strong> to scan Staff ID QR codes, or test below with a QR token.
+                </div>
+              </div>
+
+              <form id="manual-qr-form" class="flex gap-2">
+                <select id="quick-staff-qr" class="form-control"></select>
+                <select name="direction" class="form-control" style="max-width: 110px;"><option value="IN">IN</option><option value="OUT">OUT</option></select>
+                <button type="submit" class="btn btn-primary">Scan QR</button>
+              </form>
+
+              <div id="scan-result-banner" class="alert alert-success hidden mt-4"></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header"><h2 class="card-title">Today's Attendance Logs</h2></div>
+            <div class="card-body">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead><tr><th>Staff ID</th><th>Name</th><th>IN/OUT</th><th>Time</th><th>Status</th></tr></thead>
+                  <tbody id="att-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    const recentScans = new Map();
+    let scanner = null;
+
+    function renderAttendance() {
+      const db = hmsData.getAll();
+      document.getElementById("quick-staff-qr").innerHTML = db.staff
+        .map((s) => `<option value="${escapeHTML(s.qrToken)}">${escapeHTML(s.name)} (${escapeHTML(s.qrToken)})</option>`)
+        .join("");
+
+      document.getElementById("att-tbody").innerHTML = db.attendanceLogs
+        .map(
+          (a) => `
+        <tr>
+          <td class="text-mono">${escapeHTML(a.staffId)}</td>
+          <td><div class="fw-600">${escapeHTML(a.name)}</div><div class="text-xs text-muted">${escapeHTML(a.department)}</div></td>
+          <td><span class="badge ${a.type === "IN" ? "badge-success" : "badge-warning"}">${escapeHTML(a.type)}</span></td>
+          <td class="text-mono">${escapeHTML(a.time)}</td>
+          <td>${escapeHTML(a.status)}</td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function processQrScan(qrToken, direction = "IN") {
+      const db = hmsData.getAll();
+      const staff = db.staff.find((s) => s.qrToken === qrToken.trim());
+      const banner = document.getElementById("scan-result-banner");
+      if (!staff) {
+        toast.error("Invalid or rotated QR token.");
+        return;
+      }
+      const now = Date.now();
+      const last = recentScans.get(staff.staffId) || 0;
+      if (now - last < 3 * 60 * 1000) {
+        toast.warning(`Duplicate scan blocked for ${staff.name} (within 3 minutes).`);
+        return;
+      }
+      recentScans.set(staff.staffId, now);
+      const timeStr = new Date().toTimeString().slice(0, 5);
+      db.attendanceLogs.unshift({
+        id: `att-${now}`,
+        staffId: staff.staffId,
+        name: staff.name,
+        department: staff.department,
+        type: direction,
+        time: timeStr,
+        status: "Verified QR",
+        date: new Date().toISOString().slice(0, 10),
+      });
+      hmsData.saveAll(db);
+      banner.innerHTML = `<strong>&#10003; ${escapeHTML(staff.name)}</strong> (${escapeHTML(staff.designation)}) — Recorded <strong>${escapeHTML(direction)}</strong> at ${escapeHTML(timeStr)}.`;
+      banner.classList.remove("hidden");
+      toast.success(`Attendance ${direction} recorded for ${staff.name}.`);
+      renderAttendance();
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "attendance", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderAttendance();
+
+      document.getElementById("manual-qr-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const qr = document.getElementById("quick-staff-qr").value;
+        const dir = e.target.direction.value;
+        processQrScan(qr, dir);
+      });
+
+      const startBtn = document.getElementById("start-cam-btn");
+      const stopBtn = document.getElementById("stop-cam-btn");
+
+      startBtn.addEventListener("click", async () => {
+        if (!window.Html5Qrcode) {
+          toast.error("QR scanner library not loaded.");
+          return;
+        }
+        try {
+          scanner = new window.Html5Qrcode("qr-reader");
+          await scanner.start(
+            { facingMode: "user" },
+            { fps: 10, qrbox: 220 },
+            (decodedText) => processQrScan(decodedText, "IN"),
+            () => {}
+          );
+          startBtn.classList.add("hidden");
+          stopBtn.classList.remove("hidden");
+        } catch (err) {
+          toast.error("Camera unavailable or permission denied. Use manual QR test below.");
+        }
+      });
+
+      stopBtn.addEventListener("click", async () => {
+        if (scanner) {
+          await scanner.stop();
+          scanner.clear();
+          scanner = null;
+        }
+        stopBtn.classList.add("hidden");
+        startBtn.classList.remove("hidden");
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

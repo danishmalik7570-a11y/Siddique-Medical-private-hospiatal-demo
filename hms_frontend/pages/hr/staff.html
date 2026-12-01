@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HR &amp; Payroll | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>HR &amp; Payroll</span></div>
+            <h1>Staff Directory, Leaves &amp; Monthly Payroll</h1>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="apply-leave-btn" class="btn btn-secondary" data-module="hr" data-action="create">+ Request Leave</button>
+            <button type="button" id="add-staff-btn" class="btn btn-primary" data-module="hr" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> Add Staff Profile
+            </button>
+          </div>
+        </div>
+
+        <div class="tabs-bar" id="hr-tabs">
+          <button type="button" class="tab-btn active" data-tab="hr-staff-tab">Staff &amp; Payroll Roster</button>
+          <button type="button" class="tab-btn" data-tab="hr-leaves-tab">Leave Requests <span id="hr-leaves-badge" class="badge badge-warning">0</span></button>
+        </div>
+
+        <section id="hr-staff-tab" class="card">
+          <div class="card-header"><h2 class="card-title">Hospital Staff &amp; Salary Roster (PKR)</h2></div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead><tr><th>Staff ID</th><th>Name &amp; Designation</th><th>Department / Shift</th><th>Joining Date</th><th>Monthly Salary</th><th>Leave Bal (A/C/S)</th><th>QR Token</th><th>Status</th></tr></thead>
+                <tbody id="hr-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="hr-leaves-tab" class="card hidden">
+          <div class="card-header"><h2 class="card-title">Staff Leave Requests &amp; Approvals</h2></div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead><tr><th>Staff</th><th>Department</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody id="hr-leaves-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    function renderStaff() {
+      const db = hmsData.getAll();
+      const leaves = db.leaveRequests || [];
+      document.getElementById("hr-leaves-badge").textContent = String(leaves.filter((l) => l.status === "Pending").length);
+
+      document.getElementById("hr-tbody").innerHTML = db.staff
+        .map(
+          (s) => `
+        <tr>
+          <td class="text-mono fw-600">${escapeHTML(s.staffId)}</td>
+          <td><div class="fw-600">${escapeHTML(s.name)}</div><div class="text-xs text-muted">${escapeHTML(s.designation)}</div></td>
+          <td class="text-xs"><div>${escapeHTML(s.department)}</div><div class="text-muted">${escapeHTML(s.shift)}</div></td>
+          <td>${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</td>
+          <td class="fw-600">${escapeHTML(formatPKR(s.salary))}</td>
+          <td class="text-xs">A:${s.annualLeaves ?? 14} C:${s.casualLeaves ?? 8} S:${s.sickLeaves ?? 10}</td>
+          <td class="text-mono text-xs">${escapeHTML(s.qrToken)}</td>
+          <td><span class="badge badge-success">${escapeHTML(s.status)}</span></td>
+        </tr>`
+        )
+        .join("");
+
+      const canApprove = store.hasPermission("hr", "approve");
+      document.getElementById("hr-leaves-tbody").innerHTML = leaves.map((l) => `
+        <tr>
+          <td><div class="fw-600">${escapeHTML(l.staffName)}</div><div class="text-xs text-mono text-muted">${escapeHTML(l.staffId)}</div></td>
+          <td>${escapeHTML(l.department)}</td>
+          <td><span class="badge badge-info">${escapeHTML(l.leaveType)}</span></td>
+          <td class="text-xs">${escapeHTML(formatDateDDMMYYYY(l.fromDate))} &rarr; ${escapeHTML(formatDateDDMMYYYY(l.toDate))}</td>
+          <td>${l.days}</td>
+          <td class="text-sm">${escapeHTML(l.reason)}</td>
+          <td><span class="badge ${l.status === "Approved" ? "badge-success" : l.status === "Rejected" ? "badge-danger" : "badge-warning"}">${escapeHTML(l.status)}</span></td>
+          <td>
+            ${canApprove && l.status === "Pending" ? `
+              <div class="flex gap-2">
+                <button type="button" class="btn btn-primary btn-sm" data-leave-action="Approved" data-leave-id="${escapeHTML(l.id)}">Approve</button>
+                <button type="button" class="btn btn-danger btn-sm" data-leave-action="Rejected" data-leave-id="${escapeHTML(l.id)}">Reject</button>
+              </div>` : "—"}
+          </td>
+        </tr>`).join("");
+    }
+
+    function openStaffModal() {
+      openModal({
+        title: "Register Staff Profile (Auto Staff ID & QR Token)",
+        bodyHTML: `
+          <form id="staff-form">
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Full Name *</label><input type="text" name="name" class="form-control" required /></div>
+              <div class="form-group"><label class="form-label">Designation *</label><input type="text" name="designation" class="form-control" required /></div>
+              <div class="form-group"><label class="form-label">Department</label><input type="text" name="department" class="form-control" value="Nursing" /></div>
+              <div class="form-group"><label class="form-label">Shift</label><select name="shift" class="form-control"><option>Morning (08:00-16:00)</option><option>Evening (14:00-22:00)</option><option>Night (20:00-08:00)</option></select></div>
+              <div class="form-group"><label class="form-label">Joining Date</label><input type="date" name="joiningDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" /></div>
+              <div class="form-group"><label class="form-label">Monthly Salary (PKR)</label><input type="number" name="salary" class="form-control" value="65000" required /></div>
+              <div class="form-group"><label class="form-label">CNIC</label><input type="text" name="cnic" class="form-control" placeholder="35202-0000000-1" /></div>
+              <div class="form-group"><label class="form-label">Phone</label><input type="text" name="phone" class="form-control" placeholder="0300-0000000" /></div>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="staff-form" class="btn btn-primary">Save Staff</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#staff-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            cur.sequences.staff += 1;
+            const staffId = `SMH-STF-2026-${String(cur.sequences.staff).padStart(4, "0")}`;
+            const qrToken = `SMH-QR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
+            cur.staff.unshift({
+              id: `st-${Date.now()}`,
+              staffId,
+              name: fd.get("name").trim(),
+              designation: fd.get("designation").trim(),
+              department: fd.get("department").trim(),
+              shift: fd.get("shift"),
+              joiningDate: fd.get("joiningDate"),
+              cnic: fd.get("cnic").trim(),
+              phone: fd.get("phone").trim(),
+              bloodGroup: "O+",
+              annualLeaves: 14,
+              casualLeaves: 10,
+              sickLeaves: 10,
+              salary: Number(fd.get("salary")),
+              status: "Active",
+              qrToken,
+            });
+            hmsData.saveAll(cur);
+            toast.success(`Staff ${staffId} created with QR token ${qrToken}.`);
+            close();
+            renderStaff();
+          });
+        },
+      });
+    }
+
+    function openLeaveModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Submit Staff Leave Request",
+        bodyHTML: `
+          <form id="hr-leave-form">
+            <div class="form-group">
+              <label class="form-label">Staff Member</label>
+              <select name="staffId" class="form-control">
+                ${db.staff.map((s) => `<option value="${escapeHTML(s.staffId)}">${escapeHTML(s.name)} (${escapeHTML(s.department)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-group"><label class="form-label">Leave Type</label><select name="leaveType" class="form-control"><option>Casual Leave</option><option>Annual Leave</option><option>Sick Leave</option></select></div>
+              <div class="form-group"><label class="form-label">From</label><input type="date" name="fromDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+              <div class="form-group"><label class="form-label">To</label><input type="date" name="toDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+            </div>
+            <div class="form-group"><label class="form-label">Reason *</label><input type="text" name="reason" class="form-control" required /></div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="hr-leave-form" class="btn btn-primary">Submit Leave</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#hr-leave-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const st = cur.staff.find((s) => s.staffId === fd.get("staffId"));
+            const days = Math.max(1, Math.round((new Date(fd.get("toDate")) - new Date(fd.get("fromDate"))) / 86400000) + 1);
+            cur.leaveRequests = cur.leaveRequests || [];
+            cur.leaveRequests.unshift({
+              id: `lv-${Date.now()}`,
+              staffId: st.staffId,
+              staffName: st.name,
+              department: st.department,
+              leaveType: fd.get("leaveType"),
+              fromDate: fd.get("fromDate"),
+              toDate: fd.get("toDate"),
+              days,
+              reason: fd.get("reason").trim(),
+              status: "Pending",
+            });
+            hmsData.saveAll(cur);
+            toast.success("Leave request submitted.");
+            close();
+            renderStaff();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "hr", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderStaff();
+      document.getElementById("add-staff-btn").addEventListener("click", openStaffModal);
+      document.getElementById("apply-leave-btn").addEventListener("click", openLeaveModal);
+      document.getElementById("hr-tabs").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-tab]");
+        if (!btn) return;
+        document.querySelectorAll("#hr-tabs .tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        ["hr-staff-tab", "hr-leaves-tab"].forEach((id) => {
+          document.getElementById(id).classList.toggle("hidden", id !== btn.dataset.tab);
+        });
+      });
+      document.getElementById("hr-leaves-tbody").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-leave-action]");
+        if (!btn) return;
+        const cur = hmsData.getAll();
+        const lv = (cur.leaveRequests || []).find((x) => x.id === btn.dataset.leaveId);
+        if (!lv) return;
+        lv.status = btn.dataset.leaveAction;
+        if (lv.status === "Approved") {
+          const st = cur.staff.find((s) => s.staffId === lv.staffId);
+          if (st) {
+            if (lv.leaveType === "Annual Leave") st.annualLeaves = Math.max(0, (st.annualLeaves ?? 14) - lv.days);
+            else if (lv.leaveType === "Sick Leave") st.sickLeaves = Math.max(0, (st.sickLeaves ?? 10) - lv.days);
+            else st.casualLeaves = Math.max(0, (st.casualLeaves ?? 8) - lv.days);
+          }
+        }
+        hmsData.saveAll(cur);
+        toast.success(`Leave ${lv.status.toLowerCase()}.`);
+        renderStaff();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

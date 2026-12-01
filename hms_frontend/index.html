@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <style>
+    .login-card-wide {
+      max-width: 520px;
+    }
+    .quick-roles-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    .quick-role-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface-muted);
+      cursor: pointer;
+      text-align: left;
+      transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+    }
+    .quick-role-btn:hover {
+      border-color: var(--color-primary);
+      background: var(--color-primary-soft);
+      transform: translateY(-1px);
+    }
+    .quick-role-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      color: var(--color-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--color-border);
+      flex-shrink: 0;
+    }
+    @media (max-width: 560px) {
+      .quick-roles-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="login-page">
+    <section class="login-hero">
+      <div class="flex items-center gap-3">
+        <img src="/assets/img/logo.svg" alt="Siddique Medical Hospital" style="width: 48px; height: 48px;" />
+        <div>
+          <div class="fw-600" style="font-size: 1.125rem;">Siddique Medical Hospital</div>
+          <div class="text-xs" style="color: #bae6fd;">3-Floor Integrated Healthcare Facility</div>
+        </div>
+      </div>
+
+      <div>
+        <h1>Unified Hospital Management System</h1>
+        <p style="color: #e0f2fe; max-width: 460px;">
+          Connecting Patient Registration, OPD Queue, IPD &amp; Wards, Laboratory, Ultrasound,
+          Pharmacy, Billing (PKR), HR &amp; QR Attendance, and Custom Form Templates.
+        </p>
+        <div class="flex gap-2 mt-6" style="flex-wrap: wrap;">
+          <span class="badge badge-info">Floor 1: Emergency, OPD, Lab, Pharmacy</span>
+          <span class="badge badge-info">Floor 2: General Wards</span>
+          <span class="badge badge-info">Floor 3: Private, ICU &amp; OT</span>
+        </div>
+      </div>
+
+      <div class="text-xs" style="color: #93c5fd;">
+        SQLite3 Ready &bull; All 10 Hospital Roles Seeded &bull; Audit Logged
+      </div>
+    </section>
+
+    <section class="login-panel">
+      <div class="login-card login-card-wide">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 style="margin-bottom: 0.25rem;">Staff Sign In</h2>
+            <p class="text-sm text-muted" style="margin: 0;">Default Super Admin pre-filled, or pick any role below.</p>
+          </div>
+          <span class="badge badge-primary">10 Roles</span>
+        </div>
+
+        <div id="login-alert" class="alert alert-danger hidden" role="alert"></div>
+
+        <form id="login-form" novalidate>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="username" class="form-label">Username</label>
+              <input
+                type="text"
+                id="username"
+                name="username"
+                class="form-control"
+                value="superadmin"
+                placeholder="e.g. superadmin"
+                autocomplete="username"
+                required
+                autofocus
+              />
+              <div id="username-error" class="form-error hidden"></div>
+            </div>
+
+            <div class="form-group">
+              <label for="password" class="form-label">Password</label>
+              <div class="password-wrapper">
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  class="form-control"
+                  value="Smh@Admin2026!"
+                  placeholder="Enter your password"
+                  autocomplete="current-password"
+                  required
+                />
+                <button type="button" id="toggle-password" class="password-toggle">Show</button>
+              </div>
+              <div id="password-error" class="form-error hidden"></div>
+            </div>
+          </div>
+
+          <button type="submit" id="login-submit" class="btn btn-primary" style="width: 100%; padding: 0.65rem;">
+            Sign In to HMS
+          </button>
+        </form>
+
+        <div class="mt-4" style="border-top: 1px solid var(--color-border); padding-top: var(--space-4);">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs fw-600" style="color: var(--color-navy); text-transform: uppercase; letter-spacing: 0.04em;">
+              Quick Default Login by Role
+            </span>
+            <span class="text-xs text-muted">Click any role to sign in</span>
+          </div>
+          <div id="quick-roles-grid" class="quick-roles-grid"></div>
+        </div>
+
+        <div class="mt-4 text-xs text-muted">
+          Security Notice: Accounts lock temporarily after 5 failed attempts. All access is audited.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { auth } from "/assets/js/core/auth.js";
+    import { icon } from "/assets/js/core/icons.js";
+    import { store } from "/assets/js/core/store.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+
+    const DEFAULT_ROLE_LOGINS = [
+      { role: "Super Admin", username: "superadmin", iconName: "admin" },
+      { role: "Admin/Manager", username: "demo_admin_manager", iconName: "layers" },
+      { role: "Receptionist", username: "demo_receptionist", iconName: "patients" },
+      { role: "Doctor", username: "demo_doctor", iconName: "opd" },
+      { role: "Nurse", username: "demo_nurse", iconName: "ipd" },
+      { role: "Lab Technician", username: "demo_lab_technician", iconName: "laboratory" },
+      { role: "Radiologist/Sonographer", username: "demo_radiologist_sonographer", iconName: "radiology" },
+      { role: "Pharmacist", username: "demo_pharmacist", iconName: "pharmacy" },
+      { role: "Cashier/Accountant", username: "demo_cashier_accountant", iconName: "billing" },
+      { role: "HR Officer", username: "demo_hr_officer", iconName: "hr" },
+    ];
+    const DEFAULT_PASS = "Smh@Admin2026!";
+
+    if (store.getAccessToken() && store.getUser()) {
+      window.location.href = "/dashboard.html";
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const alertBox = document.getElementById("login-alert");
+    if (params.get("reason") === "session_expired") {
+      alertBox.textContent = "Your session expired. Please sign in again.";
+      alertBox.classList.remove("hidden");
+    }
+
+    const form = document.getElementById("login-form");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const toggleBtn = document.getElementById("toggle-password");
+    const submitBtn = document.getElementById("login-submit");
+
+    toggleBtn.addEventListener("click", () => {
+      const isPassword = passwordInput.type === "password";
+      passwordInput.type = isPassword ? "text" : "password";
+      toggleBtn.textContent = isPassword ? "Hide" : "Show";
+    });
+
+    async function performLogin(username, password) {
+      alertBox.classList.add("hidden");
+      submitBtn.disabled = true;
+      submitBtn.textContent = `Signing in as ${username}...`;
+
+      try {
+        await auth.login(username, password);
+        window.location.href = "/dashboard.html";
+      } catch (err) {
+        alertBox.textContent = err.message || "Unable to sign in.";
+        alertBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign In to HMS";
+      }
+    }
+
+    const rolesGrid = document.getElementById("quick-roles-grid");
+    rolesGrid.innerHTML = DEFAULT_ROLE_LOGINS.map(
+      (item) => `
+      <button type="button" class="quick-role-btn" data-quick-user="${escapeHTML(item.username)}">
+        <span class="quick-role-icon">${icon(item.iconName, 16)}</span>
+        <div style="min-width: 0;">
+          <div class="text-xs fw-600" style="color: var(--color-navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            ${escapeHTML(item.role)}
+          </div>
+          <div class="text-xs text-muted text-mono" style="font-size: 0.68rem;">${escapeHTML(item.username)}</div>
+        </div>
+      </button>`
+    ).join("");
+
+    rolesGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-quick-user]");
+      if (!btn) return;
+      const username = btn.dataset.quickUser;
+      usernameInput.value = username;
+      passwordInput.value = DEFAULT_PASS;
+      performLogin(username, DEFAULT_PASS);
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.classList.add("hidden");
+      document.getElementById("username-error").classList.add("hidden");
+      document.getElementById("password-error").classList.add("hidden");
+
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
+
+      let valid = true;
+      if (!username) {
+        const el = document.getElementById("username-error");
+        el.textContent = "Username is required.";
+        el.classList.remove("hidden");
+        valid = false;
+      }
+      if (!password) {
+        const el = document.getElementById("password-error");
+        el.textContent = "Password is required.";
+        el.classList.remove("hidden");
+        valid = false;
+      }
+      if (!valid) return;
+
+      await performLogin(username, password);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Overview | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+  <script src="/assets/lib/chart.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb">
+              <span>Home</span>
+              <span>/</span>
+              <span>Role Overview</span>
+            </div>
+            <h1 id="welcome-heading">Hospital Overview</h1>
+            <div id="overview-subtitle" class="text-sm text-muted">Loading role workspace...</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="role-pill" class="badge badge-info">Role</span>
+            <span id="date-badge" class="badge badge-primary"></span>
+            <span id="health-badge" class="badge badge-neutral">Checking system...</span>
+          </div>
+        </div>
+
+        <div id="denied-alert" class="alert alert-danger hidden">
+          You do not have permission to access the requested page.
+        </div>
+
+        <!-- Timeframe Filter Bar (Day / Week / Month / Year / Custom) -->
+        <div class="filter-toolbar">
+          <div class="flex items-center gap-2">
+            <span data-icon="calendar" data-icon-size="18" style="color: var(--color-primary);"></span>
+            <strong class="text-sm" style="color: var(--color-navy);">Analytics Period:</strong>
+          </div>
+          <div id="overview-timeframe-controls" class="flex items-center gap-3" style="flex-wrap: wrap;"></div>
+        </div>
+
+        <!-- Dynamic Role-Scoped KPIs -->
+        <section id="overview-kpis" class="grid grid-4 mb-6"></section>
+
+        <!-- Dynamic Role-Scoped Charts -->
+        <section class="grid grid-2 mb-6">
+          <div class="card">
+            <div class="card-header">
+              <div class="flex items-center gap-2">
+                <span data-icon="trendingUp" data-icon-size="18" style="color: var(--color-primary);"></span>
+                <h2 class="card-title" id="chart-1-title">Activity Trend</h2>
+              </div>
+              <span id="trend-period-badge" class="badge badge-info">WEEK</span>
+            </div>
+            <div class="card-body">
+              <div class="chart-box">
+                <canvas id="overview-chart-1"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="flex items-center gap-2">
+                <span data-icon="reports" data-icon-size="18" style="color: var(--color-primary);"></span>
+                <h2 class="card-title" id="chart-2-title">Breakdown</h2>
+              </div>
+              <a href="/pages/reports/revenue.html" class="btn btn-secondary btn-sm" data-module="reports" data-action="view">
+                Full Reports
+              </a>
+            </div>
+            <div class="card-body">
+              <div id="secondary-charts-grid" class="grid grid-2">
+                <div class="chart-box-sm">
+                  <canvas id="overview-chart-2"></canvas>
+                </div>
+                <div id="chart-3-wrap" class="chart-box-sm">
+                  <canvas id="overview-chart-3"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Role-Specific Interactive Tabs -->
+        <section class="card mb-6">
+          <div class="card-header" style="padding-bottom: 0; border-bottom: none;">
+            <div id="role-tabs-bar" class="tabs-bar" style="margin-bottom: 0; width: 100%;"></div>
+          </div>
+          <div class="card-body" id="role-tab-body"></div>
+        </section>
+
+        <!-- Authorized Modules Launcher -->
+        <section class="card">
+          <div class="card-header">
+            <div class="flex items-center gap-2">
+              <span data-icon="layers" data-icon-size="18" style="color: var(--color-primary);"></span>
+              <h2 class="card-title">Authorized Workspaces for Your Role</h2>
+            </div>
+            <span id="kpi-modules-badge" class="badge badge-primary">0 modules</span>
+          </div>
+          <div class="card-body">
+            <div id="modules-grid" class="grid grid-3"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { api } from "/assets/js/core/api.js";
+    import { renderTimeframeControls } from "/assets/js/core/charts.js";
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons, icon } from "/assets/js/core/icons.js";
+    import { store } from "/assets/js/core/store.js";
+    import { escapeHTML, formatDateDDMMYYYY } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+    import { renderRoleOverview } from "/assets/js/modules/overview.js";
+
+    const MODULE_CATALOG = [
+      { code: "patients", href: "/pages/patients/list.html", name: "Patients & MRN", desc: "Registration, CNIC check & patient timeline" },
+      { code: "opd", href: "/pages/opd/queue.html", name: "OPD & Queue", desc: "Appointments, tokens, vitals & prescriptions" },
+      { code: "ipd", href: "/pages/ipd/bed-map.html", name: "IPD & Bed Map", desc: "3-floor visual bed map, admissions & discharge" },
+      { code: "laboratory", href: "/pages/lab/orders.html", name: "Laboratory", desc: "Sample tracking, critical values & reports" },
+      { code: "radiology", href: "/pages/radiology/orders.html", name: "Ultrasound / Radiology", desc: "Scan orders, findings & radiologist sign-off" },
+      { code: "pharmacy", href: "/pages/pharmacy/dispense.html", name: "Pharmacy", desc: "FEFO stock, expiry alerts & dispensing" },
+      { code: "billing", href: "/pages/billing/invoices.html", name: "Billing & Accounts", desc: "PKR ledger, invoices, payments & receipts" },
+      { code: "hr", href: "/pages/hr/staff.html", name: "HR & Payroll", desc: "Staff profiles, shifts & monthly payroll" },
+      { code: "attendance", href: "/pages/attendance/kiosk.html", name: "QR Attendance", desc: "Camera kiosk scanner & IN/OUT logs" },
+      { code: "idcards", href: "/pages/idcards/generate.html", name: "Staff ID Cards", desc: "CR80 cards & rotating signed QR tokens" },
+      { code: "formbuilder", href: "/pages/formbuilder/templates.html", name: "Form Builder", desc: "Drag-and-drop templates & A4/80mm print" },
+      { code: "reports", href: "/pages/reports/revenue.html", name: "Reports & Analytics", desc: "Day/Week/Month/Year/Custom charts & exports" },
+      { code: "admin", href: "/pages/admin/users.html", name: "Super Admin & RBAC", desc: "Users, role permission matrix & login logs" },
+    ];
+
+    async function bootstrap() {
+      const user = await initShell();
+      if (!user) return;
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("denied") === "1") {
+        document.getElementById("denied-alert").classList.remove("hidden");
+      }
+
+      document.getElementById("welcome-heading").textContent = `Welcome, ${user.full_name}`;
+      document.getElementById("role-pill").textContent = user.effective_role?.name || "Unassigned";
+      document.getElementById("date-badge").textContent = formatDateDDMMYYYY(new Date());
+      hydrateIcons(document);
+
+      const permittedModules = MODULE_CATALOG.filter((m) => store.hasPermission(m.code, "view"));
+      document.getElementById("kpi-modules-badge").textContent = `${permittedModules.length} accessible`;
+
+      const grid = document.getElementById("modules-grid");
+      grid.innerHTML = permittedModules.length
+        ? permittedModules
+            .map((mod) => {
+              const actions = user.permissions?.[mod.code] || [];
+              return `
+                <a href="${mod.href}" class="module-launcher-card" style="color: inherit;">
+                  <div>
+                    <div class="flex items-center justify-between mb-2">
+                      <div class="flex items-center gap-2">
+                        <span class="kpi-icon" style="width: 34px; height: 34px;">${icon(mod.code, 18)}</span>
+                        <h3 style="margin: 0; font-size: 1rem;">${escapeHTML(mod.name)}</h3>
+                      </div>
+                      <span class="badge badge-primary">${actions.length} perms</span>
+                    </div>
+                    <p class="text-sm text-muted">${escapeHTML(mod.desc)}</p>
+                  </div>
+                  <div class="flex items-center justify-between mt-2">
+                    <div class="flex gap-2" style="flex-wrap: wrap;">
+                      ${actions.slice(0, 4).map((a) => `<span class="badge badge-neutral">${escapeHTML(a)}</span>`).join("")}
+                    </div>
+                    <span class="text-xs fw-600" style="color: var(--color-primary);">Open &rarr;</span>
+                  </div>
+                </a>
+              `;
+            })
+            .join("")
+        : `<div class="empty-state">No modules assigned to your role.</div>`;
+
+      let latestPeriod = { period: "week" };
+      const tabState = { activeTabId: null };
+      const applyPeriod = (periodState) => {
+        latestPeriod = periodState;
+        document.getElementById("trend-period-badge").textContent = periodState.period.toUpperCase();
+        renderRoleOverview(user, periodState, tabState);
+      };
+
+      renderTimeframeControls("overview-timeframe-controls", applyPeriod);
+      applyPeriod(latestPeriod);
+      hmsData.subscribeSync(() => applyPeriod(latestPeriod));
+
+      const healthBadge = document.getElementById("health-badge");
+      try {
+        const health = await api.get("/core/health/", { auth: false });
+        healthBadge.textContent = `System: ${health.status.toUpperCase()}`;
+        healthBadge.className = `badge ${health.status === "healthy" ? "badge-success" : "badge-warning"}`;
+      } catch {
+        healthBadge.textContent = "System: Offline";
+        healthBadge.className = "badge badge-danger";
+      }
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

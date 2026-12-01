@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laboratory | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Laboratory</span></div>
+            <h1>Laboratory Orders, Samples &amp; Results</h1>
+          </div>
+          <button type="button" id="new-lab-btn" class="btn btn-primary" data-module="laboratory" data-action="create">
+            <span data-icon="plus" data-icon-size="16"></span> Order Lab Test
+          </button>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Lab Worklist</h2>
+            <span class="badge badge-info">Ordered &rarr; Sample &rarr; Result &rarr; Verified</span>
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Lab No</th>
+                    <th>Patient (MRN)</th>
+                    <th>Test / Sample</th>
+                    <th>Price</th>
+                    <th>Result Summary</th>
+                    <th>Status</th>
+                    <th class="no-print">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="lab-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    const LAB_CATALOG = [
+      { name: "Complete Blood Count (CBC)", sample: "EDTA Blood", price: 1100 },
+      { name: "Liver Function Test (LFT)", sample: "Serum", price: 1800 },
+      { name: "Renal Function Test (RFT)", sample: "Serum", price: 1600 },
+      { name: "Troponin-I Quantitative", sample: "Serum", price: 2800 },
+      { name: "HbA1c", sample: "EDTA Blood", price: 1900 },
+    ];
+
+    function renderLabs() {
+      const db = hmsData.getAll();
+      const canEdit = store.hasPermission("laboratory", "edit");
+      const canApprove = store.hasPermission("laboratory", "approve");
+      const canPrint = store.hasPermission("laboratory", "print");
+
+      document.getElementById("lab-tbody").innerHTML = db.labOrders
+        .map(
+          (l) => `
+        <tr>
+          <td class="text-mono fw-600">${escapeHTML(l.labNo)}</td>
+          <td><div class="fw-600">${escapeHTML(l.patientName)}</div><div class="text-xs text-muted">${escapeHTML(l.mrn)}</div></td>
+          <td><div>${escapeHTML(l.testName)}</div><div class="text-xs text-muted">${escapeHTML(l.sampleType)}</div></td>
+          <td>${escapeHTML(formatPKR(l.price))}</td>
+          <td>
+            ${l.critical ? `<span class="badge badge-danger">CRITICAL</span> ` : ""}
+            <span class="text-sm">${escapeHTML(l.resultSummary || "Pending")}</span>
+          </td>
+          <td><span class="badge ${l.status === "Verified" ? "badge-success" : l.status === "Result Entered" ? "badge-warning" : "badge-info"}">${escapeHTML(l.status)}</span></td>
+          <td class="no-print">
+            <div class="flex gap-2">
+              ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-result="${escapeHTML(l.id)}">Enter Result</button>` : ""}
+              ${canApprove && l.status === "Result Entered" ? `<button type="button" class="btn btn-secondary btn-sm" data-verify="${escapeHTML(l.id)}">Verify</button>` : ""}
+              ${canPrint ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print</button>` : ""}
+            </div>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function openNewLabModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Order Laboratory Investigation",
+        bodyHTML: `
+          <form id="new-lab-form">
+            <div class="form-group">
+              <label class="form-label">Patient <span class="required-mark">*</span></label>
+              <select name="mrn" class="form-control">
+                ${db.patients.map((p) => `<option value="${escapeHTML(p.mrn)}">${escapeHTML(p.name)} (${escapeHTML(p.mrn)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Laboratory Test <span class="required-mark">*</span></label>
+              <select name="testIndex" class="form-control">
+                ${LAB_CATALOG.map((t, idx) => `<option value="${idx}">${escapeHTML(t.name)} — ${escapeHTML(formatPKR(t.price))}</option>`).join("")}
+              </select>
+            </div>
+          </form>
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+          <button type="submit" form="new-lab-form" class="btn btn-primary">Create Order &amp; Bill</button>
+        `,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#new-lab-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const patient = cur.patients.find((p) => p.mrn === fd.get("mrn"));
+            const test = LAB_CATALOG[Number(fd.get("testIndex"))];
+            cur.sequences.lab += 1;
+            cur.sequences.inv += 1;
+            const today = new Date().toISOString().slice(0, 10);
+            cur.labOrders.unshift({
+              id: `lab-${Date.now()}`,
+              labNo: `SMH-LAB-2026-${String(cur.sequences.lab).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              testName: test.name,
+              sampleType: test.sample,
+              price: test.price,
+              status: "Ordered",
+              resultSummary: "",
+              critical: false,
+              date: today,
+            });
+            cur.invoices.unshift({
+              id: `inv-${Date.now()}`,
+              invoiceNo: `SMH-INV-2026-${String(cur.sequences.inv).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              department: "Lab",
+              description: test.name,
+              total: test.price,
+              paid: 0,
+              discount: 0,
+              status: "Pending",
+              method: "Cash",
+              date: today,
+            });
+            hmsData.saveAll(cur);
+            toast.success("Lab order & invoice created.");
+            close();
+            renderLabs();
+          });
+        },
+      });
+    }
+
+    function openResultModal(id) {
+      const db = hmsData.getAll();
+      const item = db.labOrders.find((l) => l.id === id);
+      if (!item) return;
+      openModal({
+        title: `Lab Result Entry — ${item.labNo}`,
+        bodyHTML: `
+          <form id="lab-result-form">
+            <div class="form-group">
+              <label class="form-label">Status</label>
+              <select name="status" class="form-control">
+                ${["Ordered", "Sample Collected", "In Process", "Result Entered", "Verified"].map((s) => `<option ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Result Values &amp; Interpretation</label>
+              <textarea name="resultSummary" class="form-control" rows="3" required>${escapeHTML(item.resultSummary)}</textarea>
+            </div>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="critical" ${item.critical ? "checked" : ""} /> Flag as Critical Value
+            </label>
+          </form>
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+          <button type="submit" form="lab-result-form" class="btn btn-primary">Save Result</button>
+        `,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#lab-result-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const idx = cur.labOrders.findIndex((x) => x.id === item.id);
+            cur.labOrders[idx].status = fd.get("status");
+            cur.labOrders[idx].resultSummary = fd.get("resultSummary");
+            cur.labOrders[idx].critical = fd.get("critical") === "on";
+            hmsData.saveAll(cur);
+            toast.success("Lab result saved.");
+            close();
+            renderLabs();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "laboratory", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderLabs();
+      document.getElementById("new-lab-btn").addEventListener("click", openNewLabModal);
+      document.getElementById("lab-tbody").addEventListener("click", (e) => {
+        const res = e.target.closest("[data-result]");
+        const ver = e.target.closest("[data-verify]");
+        if (res) openResultModal(res.dataset.result);
+        if (ver) {
+          const cur = hmsData.getAll();
+          const idx = cur.labOrders.findIndex((x) => x.id === ver.dataset.verify);
+          cur.labOrders[idx].status = "Verified";
+          hmsData.saveAll(cur);
+          toast.success("Lab report verified.");
+          renderLabs();
+        }
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

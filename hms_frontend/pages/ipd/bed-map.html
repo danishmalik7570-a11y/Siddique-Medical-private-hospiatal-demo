@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPD &amp; Visual Bed Map | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>IPD, Wards &amp; Beds</span></div>
+            <h1>3-Floor Visual Bed Map &amp; Ward Care</h1>
+          </div>
+          <div class="flex gap-2" style="flex-wrap: wrap;">
+            <span class="badge badge-success">Available</span>
+            <span class="badge badge-danger">Occupied</span>
+            <span class="badge badge-warning">Cleaning</span>
+            <span class="badge badge-info">Reserved</span>
+            <span class="badge badge-neutral">Maintenance</span>
+          </div>
+        </div>
+
+        <div class="tabs-bar" id="floor-tabs">
+          <button type="button" class="tab-btn active" data-floor="ALL">All 3 Floors</button>
+          <button type="button" class="tab-btn" data-floor="Floor 1">Floor 1 (Emergency / OPD)</button>
+          <button type="button" class="tab-btn" data-floor="Floor 2">Floor 2 (General Wards)</button>
+          <button type="button" class="tab-btn" data-floor="Floor 3">Floor 3 (Private / ICU / OT)</button>
+        </div>
+
+        <div id="bed-map-container" class="bed-grid mb-6"></div>
+
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Recent Doctor Rounds &amp; Nursing Notes</h2></div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Bed</th><th>MRN</th><th>Type</th><th>Author</th><th>Clinical Note</th></tr></thead>
+                <tbody id="ward-notes-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let activeFloor = "ALL";
+
+    function renderBedMap() {
+      const db = hmsData.getAll();
+      const beds = activeFloor === "ALL" ? db.beds : db.beds.filter((b) => b.floor === activeFloor);
+      document.getElementById("bed-map-container").innerHTML = beds
+        .map(
+          (b) => `
+        <div class="bed-tile status-${escapeHTML(b.status)}" data-bed-id="${escapeHTML(b.id)}">
+          <div class="flex items-center justify-between mb-2">
+            <strong class="text-mono">${escapeHTML(b.code)}</strong>
+            <span class="badge badge-neutral">${escapeHTML(b.floor)}</span>
+          </div>
+          <div class="text-xs text-muted mb-2">${escapeHTML(b.ward)} &bull; ${escapeHTML(formatPKR(b.rate))}/day</div>
+          ${
+            b.status === "occupied"
+              ? `<div class="fw-600 text-sm">${escapeHTML(b.patientName)}</div><div class="text-xs text-muted">${escapeHTML(b.mrn)}</div>`
+              : `<div class="text-sm fw-600" style="text-transform: capitalize;">${escapeHTML(b.status)}</div>`
+          }
+        </div>`
+        )
+        .join("");
+
+      document.getElementById("ward-notes-tbody").innerHTML = db.wardNotes
+        .map(
+          (n) => `
+        <tr>
+          <td>${escapeHTML(formatDateDDMMYYYY(n.date))}</td>
+          <td class="text-mono">${escapeHTML(n.bedCode)}</td>
+          <td class="text-mono">${escapeHTML(n.mrn)}</td>
+          <td><span class="badge badge-info">${escapeHTML(n.type)}</span></td>
+          <td>${escapeHTML(n.author)}</td>
+          <td>${escapeHTML(n.note)}</td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function openBedModal(bedId) {
+      const db = hmsData.getAll();
+      const bed = db.beds.find((b) => b.id === bedId);
+      if (!bed) return;
+
+      if (bed.status === "occupied") {
+        openModal({
+          title: `Bed ${bed.code} — ${bed.patientName} (${bed.mrn})`,
+          bodyHTML: `
+            <p class="text-sm text-muted">Admitted on ${escapeHTML(formatDateDDMMYYYY(bed.admittedOn))} under ${escapeHTML(bed.doctor)}</p>
+            <form id="round-note-form">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label class="form-label">Entry Type</label>
+                  <select name="type" class="form-control"><option>Doctor Round</option><option>Nursing Note</option></select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Author</label>
+                  <input type="text" name="author" class="form-control" value="${escapeHTML(store.getUser()?.full_name || "")}" required />
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Clinical Note / Vitals</label>
+                <textarea name="note" class="form-control" rows="3" required placeholder="Vitals, medication chart, intake/output..."></textarea>
+              </div>
+            </form>
+          `,
+          footerHTML: `
+            <button type="button" class="btn btn-danger" id="discharge-bed-btn">Discharge &amp; Clean</button>
+            <button type="submit" form="round-note-form" class="btn btn-primary">Save Note</button>
+          `,
+          onMount(backdrop, close) {
+            backdrop.querySelector("#round-note-form").addEventListener("submit", (e) => {
+              e.preventDefault();
+              const fd = new FormData(e.target);
+              const cur = hmsData.getAll();
+              cur.wardNotes.unshift({
+                id: `wn-${Date.now()}`,
+                bedCode: bed.code,
+                mrn: bed.mrn,
+                type: fd.get("type"),
+                author: fd.get("author"),
+                note: fd.get("note"),
+                date: new Date().toISOString().slice(0, 10),
+              });
+              hmsData.saveAll(cur);
+              toast.success("Ward note recorded.");
+              close();
+              renderBedMap();
+            });
+            backdrop.querySelector("#discharge-bed-btn").addEventListener("click", () => {
+              const cur = hmsData.getAll();
+              const idx = cur.beds.findIndex((x) => x.id === bed.id);
+              cur.beds[idx] = { ...cur.beds[idx], status: "cleaning", mrn: "", patientName: "", doctor: "", admittedOn: "" };
+              hmsData.saveAll(cur);
+              toast.success(`Patient discharged from ${bed.code}; bed marked for cleaning.`);
+              close();
+              renderBedMap();
+            });
+          },
+        });
+      } else {
+        openModal({
+          title: `Bed ${bed.code} (${bed.ward})`,
+          bodyHTML: `
+            <form id="admit-bed-form">
+              <div class="form-group">
+                <label class="form-label">Admit Patient (if Available)</label>
+                <select name="mrn" class="form-control">
+                  <option value="">-- Just Change Bed Status --</option>
+                  ${db.patients.map((p) => `<option value="${escapeHTML(p.mrn)}">${escapeHTML(p.name)} (${escapeHTML(p.mrn)})</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label class="form-label">Admitting Doctor</label>
+                  <select name="doctor" class="form-control">
+                    <option>Dr. Salman Qureshi</option>
+                    <option>Dr. Hina Farooq</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Or Set Bed Status</label>
+                  <select name="status" class="form-control">
+                    ${["available", "cleaning", "reserved", "maintenance"].map((s) => `<option ${bed.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+            </form>
+          `,
+          footerHTML: `
+            <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+            <button type="submit" form="admit-bed-form" class="btn btn-primary">Confirm</button>
+          `,
+          onMount(backdrop, close) {
+            backdrop.querySelector("#admit-bed-form").addEventListener("submit", (e) => {
+              e.preventDefault();
+              const fd = new FormData(e.target);
+              const cur = hmsData.getAll();
+              const idx = cur.beds.findIndex((x) => x.id === bed.id);
+              const mrn = fd.get("mrn");
+              if (mrn) {
+                const patient = cur.patients.find((p) => p.mrn === mrn);
+                cur.beds[idx] = {
+                  ...cur.beds[idx],
+                  status: "occupied",
+                  mrn: patient.mrn,
+                  patientName: patient.name,
+                  doctor: fd.get("doctor"),
+                  admittedOn: new Date().toISOString().slice(0, 10),
+                };
+                toast.success(`${patient.name} admitted to ${bed.code}.`);
+              } else {
+                cur.beds[idx].status = fd.get("status");
+                toast.success(`${bed.code} updated to ${fd.get("status")}.`);
+              }
+              hmsData.saveAll(cur);
+              close();
+              renderBedMap();
+            });
+          },
+        });
+      }
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "ipd", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderBedMap();
+
+      document.getElementById("floor-tabs").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-floor]");
+        if (!btn) return;
+        document.querySelectorAll("#floor-tabs .tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeFloor = btn.dataset.floor;
+        renderBedMap();
+      });
+
+      document.getElementById("bed-map-container").addEventListener("click", (e) => {
+        const tile = e.target.closest("[data-bed-id]");
+        if (tile) openBedModal(tile.dataset.bedId);
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

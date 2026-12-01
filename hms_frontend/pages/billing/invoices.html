@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Billing &amp; Accounts | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Billing &amp; Accounts</span></div>
+            <h1>Patient Ledger, Invoices &amp; PKR Receipts</h1>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="print-thermal-btn" class="btn btn-secondary" data-module="billing" data-action="print">Print 80mm Thermal</button>
+            <button type="button" id="new-invoice-btn" class="btn btn-primary" data-module="billing" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> New Invoice
+            </button>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Hospital Billing Ledger (PKR)</h2>
+            <span id="cash-closing-total" class="badge badge-success">Collected: PKR 0</span>
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Invoice No</th><th>Date</th><th>Patient (MRN)</th><th>Department</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th><th class="no-print">Actions</th></tr>
+                </thead>
+                <tbody id="billing-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    function renderBilling() {
+      const db = hmsData.getAll();
+      const totalPaid = db.invoices.reduce((s, i) => s + Number(i.paid || 0), 0);
+      document.getElementById("cash-closing-total").textContent = `Total Collected: ${formatPKR(totalPaid)}`;
+      const canPay = store.hasPermission("billing", "edit");
+
+      document.getElementById("billing-tbody").innerHTML = db.invoices
+        .map((i) => {
+          const due = Math.max(0, Number(i.total) - Number(i.paid) - Number(i.discount || 0));
+          return `
+            <tr>
+              <td class="text-mono fw-600">${escapeHTML(i.invoiceNo)}</td>
+              <td>${escapeHTML(formatDateDDMMYYYY(i.date))}</td>
+              <td><div class="fw-600">${escapeHTML(i.patientName)}</div><div class="text-xs text-muted">${escapeHTML(i.mrn)}</div></td>
+              <td><span class="badge badge-info">${escapeHTML(i.department)}</span></td>
+              <td>${escapeHTML(formatPKR(i.total))}</td>
+              <td>${escapeHTML(formatPKR(i.paid))}</td>
+              <td class="${due > 0 ? "text-danger fw-600" : ""}">${escapeHTML(formatPKR(due))}</td>
+              <td><span class="badge ${i.status === "Paid" ? "badge-success" : "badge-warning"}">${escapeHTML(i.status)}</span></td>
+              <td class="no-print">
+                <div class="flex gap-2">
+                  ${canPay && due > 0 ? `<button type="button" class="btn btn-primary btn-sm" data-pay="${escapeHTML(i.id)}">Collect</button>` : ""}
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">A4 Receipt</button>
+                </div>
+              </td>
+            </tr>`;
+        })
+        .join("");
+    }
+
+    function openNewInvoiceModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Create Patient Invoice (PKR)",
+        bodyHTML: `
+          <form id="invoice-form">
+            <div class="form-group">
+              <label class="form-label">Patient</label>
+              <select name="mrn" class="form-control">
+                ${db.patients.map((p) => `<option value="${escapeHTML(p.mrn)}">${escapeHTML(p.name)} (${escapeHTML(p.mrn)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Department</label>
+                <select name="department" class="form-control"><option>OPD</option><option>IPD</option><option>Lab</option><option>Radiology</option><option>Pharmacy</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Payment Method</label>
+                <select name="method" class="form-control"><option>Cash</option><option>Card</option><option>Bank Transfer</option></select>
+              </div>
+              <div class="form-group"><label class="form-label">Total Amount (PKR)</label><input type="number" name="total" class="form-control" min="1" required /></div>
+              <div class="form-group"><label class="form-label">Paid Now (PKR)</label><input type="number" name="paid" class="form-control" min="0" value="0" required /></div>
+            </div>
+            <div class="form-group"><label class="form-label">Description</label><input type="text" name="description" class="form-control" required /></div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="invoice-form" class="btn btn-primary">Save Invoice</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#invoice-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const patient = cur.patients.find((p) => p.mrn === fd.get("mrn"));
+            const total = Number(fd.get("total"));
+            const paid = Number(fd.get("paid"));
+            cur.sequences.inv += 1;
+            cur.invoices.unshift({
+              id: `inv-${Date.now()}`,
+              invoiceNo: `SMH-INV-2026-${String(cur.sequences.inv).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              department: fd.get("department"),
+              description: fd.get("description"),
+              total,
+              paid,
+              discount: 0,
+              status: paid >= total ? "Paid" : paid > 0 ? "Partial" : "Pending",
+              method: fd.get("method"),
+              date: new Date().toISOString().slice(0, 10),
+            });
+            hmsData.saveAll(cur);
+            toast.success("Invoice created.");
+            close();
+            renderBilling();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "billing", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderBilling();
+      document.getElementById("new-invoice-btn").addEventListener("click", openNewInvoiceModal);
+      document.getElementById("print-thermal-btn").addEventListener("click", () => {
+        document.body.classList.add("print-thermal-80mm");
+        window.print();
+        document.body.classList.remove("print-thermal-80mm");
+      });
+      document.getElementById("billing-tbody").addEventListener("click", (e) => {
+        const payBtn = e.target.closest("[data-pay]");
+        if (!payBtn) return;
+        const cur = hmsData.getAll();
+        const inv = cur.invoices.find((i) => i.id === payBtn.dataset.pay);
+        inv.paid = inv.total;
+        inv.status = "Paid";
+        hmsData.saveAll(cur);
+        toast.success(`Payment collected for ${inv.invoiceNo}.`);
+        renderBilling();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

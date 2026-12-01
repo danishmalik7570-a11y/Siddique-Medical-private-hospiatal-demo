@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patients &amp; Registration | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Patients</span></div>
+            <h1>Patient Registration &amp; Master Index</h1>
+          </div>
+          <div class="flex gap-2">
+            <a href="/pages/opd/queue.html" class="btn btn-secondary" data-module="opd" data-action="view">OPD Queue &amp; Triage</a>
+            <button type="button" id="register-patient-btn" class="btn btn-primary" data-module="patients" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> Register New Patient
+            </button>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Registered Patients (MRN Index)</h2>
+            <input type="search" id="patient-search" class="form-control" style="max-width: 300px;" placeholder="Search MRN, Name, CNIC, Phone..." />
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>MRN</th>
+                    <th>Patient Name</th>
+                    <th>Gender / Age</th>
+                    <th>CNIC</th>
+                    <th>Phone</th>
+                    <th>Blood / Allergies</th>
+                    <th>Panel</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="patients-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { confirmAction, openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    function renderPatients(query = "") {
+      const db = hmsData.getAll();
+      const q = query.trim().toLowerCase();
+      const list = db.patients.filter((p) =>
+        !q || [p.mrn, p.name, p.cnic, p.phone, p.city].some((f) => String(f || "").toLowerCase().includes(q))
+      );
+
+      const canEdit = store.hasPermission("patients", "edit");
+      const canDel = store.hasPermission("patients", "delete");
+      const canOpd = store.hasPermission("opd", "create");
+
+      document.getElementById("patients-tbody").innerHTML = list.length
+        ? list
+            .map(
+              (p) => `
+          <tr>
+            <td class="text-mono fw-600">${escapeHTML(p.mrn)}</td>
+            <td>
+              <div class="fw-600">${escapeHTML(p.name)}</div>
+              <div class="text-xs text-muted">S/O or W/O: ${escapeHTML(p.guardian)}</div>
+            </td>
+            <td>${escapeHTML(p.gender)} / ${escapeHTML(p.age)}y</td>
+            <td class="text-mono">${escapeHTML(p.cnic)}</td>
+            <td>${escapeHTML(p.phone)}</td>
+            <td>
+              <span class="badge badge-danger">${escapeHTML(p.bloodGroup)}</span>
+              <span class="text-xs text-muted">${escapeHTML(p.allergies || "None")}</span>
+            </td>
+            <td><span class="badge badge-info">${escapeHTML(p.panel)}</span></td>
+            <td>
+              <div class="flex gap-2" style="flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" data-timeline="${escapeHTML(p.mrn)}">Timeline</button>
+                ${canOpd ? `<button type="button" class="btn btn-primary btn-sm" data-send-opd="${escapeHTML(p.mrn)}">+ OPD Token</button>` : ""}
+                ${canEdit ? `<button type="button" class="btn btn-secondary btn-sm" data-edit="${escapeHTML(p.id)}">Edit</button>` : ""}
+                ${canDel ? `<button type="button" class="btn btn-danger btn-sm" data-del="${escapeHTML(p.id)}" data-name="${escapeHTML(p.name)}">Delete</button>` : ""}
+              </div>
+            </td>
+          </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="8"><div class="empty-state">No matching patients found.</div></td></tr>`;
+    }
+
+    function openPatientForm(existing = null) {
+      openModal({
+        title: existing ? `Edit Patient (${existing.mrn})` : "New Patient Registration",
+        bodyHTML: `
+          <form id="patient-form">
+            <div class="form-section-title">Identity &amp; Demographics</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Full Name <span class="required-mark">*</span></label>
+                <input type="text" name="name" class="form-control" value="${escapeHTML(existing?.name || "")}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Guardian / Father Name <span class="required-mark">*</span></label>
+                <input type="text" name="guardian" class="form-control" value="${escapeHTML(existing?.guardian || "")}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Gender <span class="required-mark">*</span></label>
+                <select name="gender" class="form-control">
+                  ${["Male", "Female", "Other"].map((g) => `<option ${existing?.gender === g ? "selected" : ""}>${g}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Age (Years) <span class="required-mark">*</span></label>
+                <input type="number" name="age" class="form-control" min="0" max="125" value="${escapeHTML(existing?.age || "")}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">CNIC (13 Digits) <span class="required-mark">*</span></label>
+                <input type="text" name="cnic" class="form-control" placeholder="35202-1234567-1" value="${escapeHTML(existing?.cnic || "")}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Phone <span class="required-mark">*</span></label>
+                <input type="text" name="phone" class="form-control" placeholder="0300-1234567" value="${escapeHTML(existing?.phone || "")}" required />
+              </div>
+            </div>
+            <div class="form-section-title">Clinical &amp; Billing Profile</div>
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label">Blood Group</label>
+                <select name="bloodGroup" class="form-control">
+                  ${["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => `<option ${existing?.bloodGroup === bg ? "selected" : ""}>${bg}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">City</label>
+                <input type="text" name="city" class="form-control" value="${escapeHTML(existing?.city || "Lahore")}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Panel / Insurance</label>
+                <select name="panel" class="form-control">
+                  ${["Self-Pay", "Sehat Card", "State Life", "Adamjee"].map((p) => `<option ${existing?.panel === p ? "selected" : ""}>${p}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Known Allergies</label>
+              <input type="text" name="allergies" class="form-control" value="${escapeHTML(existing?.allergies || "None")}" />
+            </div>
+          </form>
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+          <button type="submit" form="patient-form" class="btn btn-primary">${existing ? "Save Changes" : "Register Patient"}</button>
+        `,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#patient-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cnic = fd.get("cnic").trim();
+            const phone = fd.get("phone").trim();
+            const db = hmsData.getAll();
+
+            const dup = db.patients.find((p) => (!existing || p.id !== existing.id) && (p.cnic === cnic || p.phone === phone));
+            if (dup) {
+              toast.warning(`Duplicate warning: CNIC/Phone matches ${dup.name} (${dup.mrn}).`);
+              return;
+            }
+
+            if (existing) {
+              Object.assign(existing, {
+                name: fd.get("name").trim(),
+                guardian: fd.get("guardian").trim(),
+                gender: fd.get("gender"),
+                age: Number(fd.get("age")),
+                cnic,
+                phone,
+                bloodGroup: fd.get("bloodGroup"),
+                city: fd.get("city").trim(),
+                panel: fd.get("panel"),
+                allergies: fd.get("allergies").trim(),
+              });
+              const idx = db.patients.findIndex((p) => p.id === existing.id);
+              db.patients[idx] = existing;
+              hmsData.saveAll(db);
+              toast.success("Patient profile updated.");
+            } else {
+              const mrn = hmsData.nextNumber("mrn", "MRN");
+              const freshDb = hmsData.getAll();
+              freshDb.patients.unshift({
+                id: `p-${Date.now()}`,
+                mrn,
+                name: fd.get("name").trim(),
+                guardian: fd.get("guardian").trim(),
+                gender: fd.get("gender"),
+                age: Number(fd.get("age")),
+                cnic,
+                phone,
+                bloodGroup: fd.get("bloodGroup"),
+                city: fd.get("city").trim(),
+                panel: fd.get("panel"),
+                allergies: fd.get("allergies").trim(),
+                createdAt: new Date().toISOString().slice(0, 10),
+              });
+              hmsData.saveAll(freshDb);
+              toast.success(`Registered ${fd.get("name")} with MRN ${mrn}.`);
+            }
+            close();
+            renderPatients(document.getElementById("patient-search").value);
+          });
+        },
+      });
+    }
+
+    function openQuickOpdModal(mrn) {
+      const db = hmsData.getAll();
+      const patient = db.patients.find((p) => p.mrn === mrn);
+      if (!patient) return;
+      openModal({
+        title: `Issue OPD Token — ${patient.name}`,
+        bodyHTML: `
+          <form id="quick-opd-form">
+            <div class="form-group">
+              <label class="form-label">Doctor &amp; Room</label>
+              <select name="doctor" class="form-control">
+                <option value="Dr. Salman Qureshi (Medicine)|OPD Room 01">Dr. Salman Qureshi (Medicine) — Room 01</option>
+                <option value="Dr. Hina Farooq (Gynae)|OPD Room 02">Dr. Hina Farooq (Gynae) — Room 02</option>
+                <option value="Dr. Usman Ali (Pediatrics)|OPD Room 03">Dr. Usman Ali (Pediatrics) — Room 03</option>
+              </select>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Fee (PKR)</label><input type="number" name="fee" class="form-control" value="1500" required /></div>
+              <div class="form-group">
+                <label class="form-label">Initial Flow Stage</label>
+                <select name="status" class="form-control">
+                  <option value="Waiting for Vitals">Send to Nursing / Vitals Desk</option>
+                  <option value="Checked In">Keep at Reception</option>
+                </select>
+              </div>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="quick-opd-form" class="btn btn-primary">Issue Token &amp; Send</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#quick-opd-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const [doctor, room] = fd.get("doctor").split("|");
+            const fee = Number(fd.get("fee"));
+            const cur = hmsData.getAll();
+            cur.sequences.opd += 1;
+            cur.sequences.inv += 1;
+            const token = `T-${cur.sequences.opd}`;
+            const today = new Date().toISOString().slice(0, 10);
+
+            cur.opdQueue.unshift({
+              id: `opd-${Date.now()}`,
+              token,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              doctor,
+              room,
+              department: "OPD",
+              fee,
+              status: fd.get("status"),
+              bp: "",
+              temp: "",
+              pulse: "",
+              spo2: "",
+              weight: "",
+              complaint: "",
+              diagnosis: "",
+              date: today,
+            });
+            cur.invoices.unshift({
+              id: `inv-${Date.now()}`,
+              invoiceNo: `SMH-INV-2026-${String(cur.sequences.inv).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              department: "OPD",
+              description: `OPD Token ${token} — ${doctor}`,
+              total: fee,
+              paid: fee,
+              discount: 0,
+              status: "Paid",
+              method: "Cash",
+              date: today,
+            });
+            hmsData.saveAll(cur);
+            toast.success(`Token ${token} issued & sent to ${fd.get("status")}.`);
+            close();
+          });
+        },
+      });
+    }
+
+    function openTimeline(mrn) {
+      const db = hmsData.getAll();
+      const patient = db.patients.find((p) => p.mrn === mrn);
+      const opd = db.opdQueue.filter((q) => q.mrn === mrn);
+      const labs = db.labOrders.filter((l) => l.mrn === mrn);
+      const rads = db.radiologyOrders.filter((r) => r.mrn === mrn);
+      const bills = db.invoices.filter((i) => i.mrn === mrn);
+
+      openModal({
+        title: `Patient Timeline — ${patient?.name || mrn} (${mrn})`,
+        bodyHTML: `
+          <div class="mb-4 text-sm">
+            <strong>Blood:</strong> ${escapeHTML(patient?.bloodGroup)} &bull;
+            <strong>Allergies:</strong> ${escapeHTML(patient?.allergies)} &bull;
+            <strong>Panel:</strong> ${escapeHTML(patient?.panel)}
+          </div>
+          <div class="form-section-title">OPD Visits (${opd.length})</div>
+          ${opd.map((o) => `<div class="text-sm mb-2">${escapeHTML(formatDateDDMMYYYY(o.date))} &mdash; <strong>${escapeHTML(o.token)}</strong> ${escapeHTML(o.doctor)} (${escapeHTML(o.diagnosis || o.status)})</div>`).join("") || `<div class="text-xs text-muted">No OPD visits</div>`}
+          <div class="form-section-title">Laboratory &amp; Radiology (${labs.length + rads.length})</div>
+          ${labs.map((l) => `<div class="text-sm mb-2">Lab: <strong>${escapeHTML(l.testName)}</strong> &mdash; ${escapeHTML(l.status)} ${escapeHTML(l.resultSummary)}</div>`).join("")}
+          ${rads.map((r) => `<div class="text-sm mb-2">Scan: <strong>${escapeHTML(r.scanType)}</strong> &mdash; ${escapeHTML(r.status)}</div>`).join("")}
+          <div class="form-section-title">Invoices (${bills.length})</div>
+          ${bills.map((b) => `<div class="text-sm mb-2">${escapeHTML(b.invoiceNo)}: ${escapeHTML(formatPKR(b.total))} (Paid ${escapeHTML(formatPKR(b.paid))})</div>`).join("") || `<div class="text-xs text-muted">No invoices</div>`}
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Close</button>`,
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "patients", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderPatients();
+
+      document.getElementById("patient-search").addEventListener("input", (e) => renderPatients(e.target.value));
+      document.getElementById("register-patient-btn").addEventListener("click", () => openPatientForm());
+      document.getElementById("patients-tbody").addEventListener("click", async (e) => {
+        const tl = e.target.closest("[data-timeline]");
+        const opdBtn = e.target.closest("[data-send-opd]");
+        const ed = e.target.closest("[data-edit]");
+        const del = e.target.closest("[data-del]");
+        if (tl) openTimeline(tl.dataset.timeline);
+        if (opdBtn) openQuickOpdModal(opdBtn.dataset.sendOpd);
+        if (ed) {
+          const p = hmsData.getAll().patients.find((x) => x.id === ed.dataset.edit);
+          if (p) openPatientForm(p);
+        }
+        if (del) {
+          const ok = await confirmAction({
+            title: "Delete Patient Record",
+            message: `Remove patient '${del.dataset.name}' from active index?`,
+            confirmText: "Delete Patient",
+          });
+          if (ok) {
+            const cur = hmsData.getAll();
+            cur.patients = cur.patients.filter((p) => p.id !== del.dataset.del);
+            hmsData.saveAll(cur);
+            toast.success("Patient deleted.");
+            renderPatients(document.getElementById("patient-search").value);
+          }
+        }
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

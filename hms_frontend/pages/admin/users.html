@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Users, Staff Directory &amp; Admin | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Administration</span><span>/</span><span>Users &amp; Staff Directory</span></div>
+            <h1>Super Admin: Users, Staff Directory &amp; Audit</h1>
+          </div>
+          <div class="flex gap-2">
+            <a href="/pages/admin/roles.html" class="btn btn-secondary">RBAC Permission Matrix</a>
+            <button type="button" id="new-user-btn" class="btn btn-primary" data-module="admin" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> Add HMS User
+            </button>
+          </div>
+        </div>
+
+        <div class="tabs-bar">
+          <button type="button" class="tab-btn active" data-tab="users-tab">HMS User Accounts</button>
+          <button type="button" class="tab-btn" data-tab="staff-dir-tab">Staff Directory &amp; Leaves <span id="pending-leaves-badge" class="badge badge-warning">0</span></button>
+          <button type="button" class="tab-btn" data-tab="audit-tab">Login &amp; Impersonation Audit</button>
+        </div>
+
+        <!-- TAB 1: USER ACCOUNTS (Django API) -->
+        <section id="users-tab" class="card">
+          <div class="card-header">
+            <h2 class="card-title">Registered HMS Accounts</h2>
+            <span class="badge badge-primary">Live Django SQLite3 API</span>
+          </div>
+          <div class="card-body">
+            <div id="users-table"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: STAFF DIRECTORY & LEAVES -->
+        <section id="staff-dir-tab" class="hidden">
+          <div class="card mb-6">
+            <div class="card-header" style="flex-wrap: wrap;">
+              <div>
+                <h2 class="card-title">Complete Hospital Staff Directory</h2>
+                <div class="text-xs text-muted">All staff personal profiles, joining dates, salaries (PKR), QR IDs &amp; leave balances</div>
+              </div>
+              <div class="flex gap-2">
+                <input type="search" id="staff-dir-search" class="form-control" style="width: 240px;" placeholder="Search name, ID, dept, CNIC..." />
+                <button type="button" id="add-staff-dir-btn" class="btn btn-primary btn-sm">+ Add Staff</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Staff ID</th>
+                      <th>Name &amp; Designation</th>
+                      <th>Dept / Shift</th>
+                      <th>Joining Date</th>
+                      <th>Contact / CNIC</th>
+                      <th>Salary (PKR)</th>
+                      <th>Leave Balance (A/C/S)</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="staff-dir-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Staff Leave Requests &amp; Approvals</h2>
+              <button type="button" id="apply-leave-btn" class="btn btn-secondary btn-sm">+ Record Leave</button>
+            </div>
+            <div class="card-body">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Staff</th>
+                      <th>Department</th>
+                      <th>Leave Type</th>
+                      <th>From &rarr; To</th>
+                      <th>Days</th>
+                      <th>Reason</th>
+                      <th>Status</th>
+                      <th>Approval</th>
+                    </tr>
+                  </thead>
+                  <tbody id="leaves-dir-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: LOGIN AUDIT (Django API) -->
+        <section id="audit-tab" class="card hidden">
+          <div class="card-header">
+            <h2 class="card-title">Security Login History</h2>
+            <span class="badge badge-info">Super Admin Audit</span>
+          </div>
+          <div class="card-body">
+            <div id="audit-table"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { api } from "/assets/js/core/api.js";
+    import { DataTable } from "/assets/js/core/datatable.js";
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { confirmAction, openModal } from "/assets/js/core/modal.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let usersTable;
+    let auditTable = null;
+    let rolesCache = [];
+
+    function renderStaffDirectory() {
+      const db = hmsData.getAll();
+      const q = (document.getElementById("staff-dir-search").value || "").trim().toLowerCase();
+      const leaves = db.leaveRequests || [];
+      const pendingCount = leaves.filter((l) => l.status === "Pending").length;
+      document.getElementById("pending-leaves-badge").textContent = String(pendingCount);
+
+      const list = db.staff.filter((s) =>
+        !q || [s.staffId, s.name, s.designation, s.department, s.cnic, s.phone].some((v) => String(v || "").toLowerCase().includes(q))
+      );
+
+      document.getElementById("staff-dir-tbody").innerHTML = list.length
+        ? list.map((s) => `
+          <tr>
+            <td class="text-mono fw-600">${escapeHTML(s.staffId)}</td>
+            <td>
+              <div class="fw-600">${escapeHTML(s.name)}</div>
+              <div class="text-xs text-muted">${escapeHTML(s.designation)} &bull; Blood: <span class="text-danger">${escapeHTML(s.bloodGroup || "O+")}</span></div>
+            </td>
+            <td>
+              <div>${escapeHTML(s.department)}</div>
+              <div class="text-xs text-muted">${escapeHTML(s.shift)}</div>
+            </td>
+            <td>${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</td>
+            <td class="text-xs">
+              <div>${escapeHTML(s.phone || "—")}</div>
+              <div class="text-mono text-muted">${escapeHTML(s.cnic || "—")}</div>
+            </td>
+            <td class="fw-600">${escapeHTML(formatPKR(s.salary))}</td>
+            <td class="text-xs">
+              <span class="badge badge-info">A:${s.annualLeaves ?? 14}</span>
+              <span class="badge badge-neutral">C:${s.casualLeaves ?? 8}</span>
+              <span class="badge badge-neutral">S:${s.sickLeaves ?? 10}</span>
+            </td>
+            <td><span class="badge ${s.status === "Active" ? "badge-success" : "badge-warning"}">${escapeHTML(s.status)}</span></td>
+            <td>
+              <div class="flex gap-2">
+                <button type="button" class="btn btn-secondary btn-sm" data-staff-view="${escapeHTML(s.id)}">Profile</button>
+                <button type="button" class="btn btn-primary btn-sm" data-staff-edit="${escapeHTML(s.id)}">Edit</button>
+              </div>
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="9"><div class="empty-state">No staff members found.</div></td></tr>`;
+
+      document.getElementById("leaves-dir-tbody").innerHTML = leaves.length
+        ? leaves.map((l) => `
+          <tr>
+            <td><div class="fw-600">${escapeHTML(l.staffName)}</div><div class="text-xs text-mono text-muted">${escapeHTML(l.staffId)}</div></td>
+            <td>${escapeHTML(l.department)}</td>
+            <td><span class="badge badge-info">${escapeHTML(l.leaveType)}</span></td>
+            <td class="text-xs">${escapeHTML(formatDateDDMMYYYY(l.fromDate))} &rarr; ${escapeHTML(formatDateDDMMYYYY(l.toDate))}</td>
+            <td class="fw-600">${l.days}</td>
+            <td class="text-sm">${escapeHTML(l.reason)}</td>
+            <td><span class="badge ${l.status === "Approved" ? "badge-success" : l.status === "Rejected" ? "badge-danger" : "badge-warning"}">${escapeHTML(l.status)}</span></td>
+            <td>
+              ${l.status === "Pending" ? `
+                <div class="flex gap-2">
+                  <button type="button" class="btn btn-primary btn-sm" data-leave-action="Approved" data-leave-id="${escapeHTML(l.id)}">Approve</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-leave-action="Rejected" data-leave-id="${escapeHTML(l.id)}">Reject</button>
+                </div>` : "—"}
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="8"><div class="empty-state">No leave requests recorded.</div></td></tr>`;
+    }
+
+    function openStaffProfileModal(staffId) {
+      const db = hmsData.getAll();
+      const s = db.staff.find((x) => x.id === staffId);
+      if (!s) return;
+      const staffLeaves = (db.leaveRequests || []).filter((l) => l.staffId === s.staffId);
+      const staffAttendance = db.attendanceLogs.filter((a) => a.staffId === s.staffId);
+
+      openModal({
+        title: `Staff File — ${s.name} (${s.staffId})`,
+        bodyHTML: `
+          <div class="form-grid-2 text-sm mb-4">
+            <div><strong>Designation:</strong> ${escapeHTML(s.designation)}</div>
+            <div><strong>Department:</strong> ${escapeHTML(s.department)}</div>
+            <div><strong>Shift:</strong> ${escapeHTML(s.shift)}</div>
+            <div><strong>Joining Date:</strong> ${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</div>
+            <div><strong>CNIC:</strong> <span class="text-mono">${escapeHTML(s.cnic)}</span></div>
+            <div><strong>Phone:</strong> ${escapeHTML(s.phone || "—")}</div>
+            <div><strong>Emergency Contact:</strong> ${escapeHTML(s.emergencyContact || "—")}</div>
+            <div><strong>Blood Group:</strong> ${escapeHTML(s.bloodGroup || "—")}</div>
+            <div><strong>Monthly Salary:</strong> ${escapeHTML(formatPKR(s.salary))}</div>
+            <div><strong>QR ID Token:</strong> <span class="text-mono">${escapeHTML(s.qrToken)}</span></div>
+          </div>
+          <div class="form-section-title">Leave Balances</div>
+          <div class="flex gap-3 mb-4 text-sm">
+            <span class="badge badge-info">Annual: ${s.annualLeaves ?? 14} days</span>
+            <span class="badge badge-neutral">Casual: ${s.casualLeaves ?? 8} days</span>
+            <span class="badge badge-neutral">Sick: ${s.sickLeaves ?? 10} days</span>
+          </div>
+          <div class="form-section-title">Leave History (${staffLeaves.length})</div>
+          ${staffLeaves.map((l) => `<div class="text-sm mb-2">${escapeHTML(l.leaveType)}: ${escapeHTML(formatDateDDMMYYYY(l.fromDate))} (${l.days}d) &mdash; <strong>${escapeHTML(l.status)}</strong> (${escapeHTML(l.reason)})</div>`).join("") || `<div class="text-xs text-muted">No leaves taken.</div>`}
+          <div class="form-section-title">Recent Attendance (${staffAttendance.length})</div>
+          ${staffAttendance.map((a) => `<div class="text-sm mb-1">${escapeHTML(formatDateDDMMYYYY(a.date))} ${escapeHTML(a.time)} &mdash; ${escapeHTML(a.type)} (${escapeHTML(a.status)})</div>`).join("") || `<div class="text-xs text-muted">No scans today.</div>`}
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Close</button>`,
+      });
+    }
+
+    function openStaffFormModal(existing = null) {
+      openModal({
+        title: existing ? `Edit Staff: ${existing.name}` : "Add Staff Member to Directory",
+        bodyHTML: `
+          <form id="admin-staff-form">
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Full Name *</label><input type="text" name="name" class="form-control" value="${escapeHTML(existing?.name || "")}" required /></div>
+              <div class="form-group"><label class="form-label">Designation *</label><input type="text" name="designation" class="form-control" value="${escapeHTML(existing?.designation || "")}" required /></div>
+              <div class="form-group"><label class="form-label">Department</label><input type="text" name="department" class="form-control" value="${escapeHTML(existing?.department || "Medicine")}" /></div>
+              <div class="form-group"><label class="form-label">Shift</label><select name="shift" class="form-control">${["Morning (08:00-16:00)", "Evening (14:00-22:00)", "Night (20:00-08:00)"].map((sh) => `<option ${existing?.shift === sh ? "selected" : ""}>${sh}</option>`).join("")}</select></div>
+              <div class="form-group"><label class="form-label">Joining Date</label><input type="date" name="joiningDate" class="form-control" value="${escapeHTML(existing?.joiningDate || new Date().toISOString().slice(0, 10))}" /></div>
+              <div class="form-group"><label class="form-label">Monthly Salary (PKR)</label><input type="number" name="salary" class="form-control" value="${existing?.salary || 65000}" required /></div>
+              <div class="form-group"><label class="form-label">CNIC</label><input type="text" name="cnic" class="form-control" value="${escapeHTML(existing?.cnic || "")}" placeholder="35202-0000000-1" /></div>
+              <div class="form-group"><label class="form-label">Phone</label><input type="text" name="phone" class="form-control" value="${escapeHTML(existing?.phone || "")}" placeholder="0300-0000000" /></div>
+              <div class="form-group"><label class="form-label">Emergency Contact</label><input type="text" name="emergencyContact" class="form-control" value="${escapeHTML(existing?.emergencyContact || "")}" /></div>
+              <div class="form-group"><label class="form-label">Status</label><select name="status" class="form-control">${["Active", "On Leave", "Inactive"].map((st) => `<option ${existing?.status === st ? "selected" : ""}>${st}</option>`).join("")}</select></div>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="admin-staff-form" class="btn btn-primary">Save Staff</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#admin-staff-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const payload = {
+              name: fd.get("name").trim(),
+              designation: fd.get("designation").trim(),
+              department: fd.get("department").trim(),
+              shift: fd.get("shift"),
+              joiningDate: fd.get("joiningDate"),
+              salary: Number(fd.get("salary")),
+              cnic: fd.get("cnic").trim(),
+              phone: fd.get("phone").trim(),
+              emergencyContact: fd.get("emergencyContact").trim(),
+              status: fd.get("status"),
+            };
+            if (existing) {
+              const idx = cur.staff.findIndex((x) => x.id === existing.id);
+              cur.staff[idx] = { ...cur.staff[idx], ...payload };
+              toast.success("Staff profile updated.");
+            } else {
+              cur.sequences.staff += 1;
+              cur.staff.unshift({
+                id: `st-${Date.now()}`,
+                staffId: `SMH-STF-2026-${String(cur.sequences.staff).padStart(4, "0")}`,
+                bloodGroup: "O+",
+                annualLeaves: 14,
+                casualLeaves: 10,
+                sickLeaves: 10,
+                qrToken: `SMH-QR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`,
+                ...payload,
+              });
+              toast.success("Staff member added to directory.");
+            }
+            hmsData.saveAll(cur);
+            close();
+            renderStaffDirectory();
+          });
+        },
+      });
+    }
+
+    function openApplyLeaveModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Record Staff Leave Request",
+        bodyHTML: `
+          <form id="leave-req-form">
+            <div class="form-group">
+              <label class="form-label">Staff Member</label>
+              <select name="staffId" class="form-control">
+                ${db.staff.map((s) => `<option value="${escapeHTML(s.staffId)}">${escapeHTML(s.name)} (${escapeHTML(s.department)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label">Leave Type</label>
+                <select name="leaveType" class="form-control"><option>Casual Leave</option><option>Annual Leave</option><option>Sick Leave</option></select>
+              </div>
+              <div class="form-group"><label class="form-label">From Date</label><input type="date" name="fromDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+              <div class="form-group"><label class="form-label">To Date</label><input type="date" name="toDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+            </div>
+            <div class="form-group"><label class="form-label">Reason *</label><input type="text" name="reason" class="form-control" required /></div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="leave-req-form" class="btn btn-primary">Submit Leave</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#leave-req-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const staff = cur.staff.find((s) => s.staffId === fd.get("staffId"));
+            const from = new Date(fd.get("fromDate"));
+            const to = new Date(fd.get("toDate"));
+            const days = Math.max(1, Math.round((to - from) / 86400000) + 1);
+            cur.leaveRequests = cur.leaveRequests || [];
+            cur.leaveRequests.unshift({
+              id: `lv-${Date.now()}`,
+              staffId: staff.staffId,
+              staffName: staff.name,
+              department: staff.department,
+              leaveType: fd.get("leaveType"),
+              fromDate: fd.get("fromDate"),
+              toDate: fd.get("toDate"),
+              days,
+              reason: fd.get("reason").trim(),
+              status: "Pending",
+            });
+            hmsData.saveAll(cur);
+            toast.success("Leave request recorded.");
+            close();
+            renderStaffDirectory();
+          });
+        },
+      });
+    }
+
+    function openUserModal(existing = null) {
+      const isEdit = Boolean(existing);
+      openModal({
+        title: isEdit ? `Edit User: ${existing.username}` : "Create Hospital User Account",
+        bodyHTML: `
+          <form id="user-form">
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Username <span class="required-mark">*</span></label>
+                <input type="text" name="username" class="form-control" value="${escapeHTML(existing?.username || "")}" ${isEdit ? "disabled" : "required"} />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Full Name <span class="required-mark">*</span></label>
+                <input type="text" name="full_name" class="form-control" value="${escapeHTML(existing?.full_name || "")}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Email</label>
+                <input type="email" name="email" class="form-control" value="${escapeHTML(existing?.email || "")}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Phone</label>
+                <input type="text" name="phone" class="form-control" value="${escapeHTML(existing?.phone || "")}" placeholder="0300-1234567" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Role <span class="required-mark">*</span></label>
+                <select name="role" class="form-control" required>
+                  ${rolesCache
+                    .map(
+                      (r) =>
+                        `<option value="${escapeHTML(r.id)}" ${existing?.role === r.id ? "selected" : ""}>${escapeHTML(r.name)}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">${isEdit ? "New Password (optional)" : "Password *"}</label>
+                <input type="password" name="password" class="form-control" minlength="10" placeholder="Min 10 chars, Upper, Lower, Digit, Symbol" ${isEdit ? "" : "required"} />
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="is_active" ${existing?.is_active !== false ? "checked" : ""} /> Account Active
+            </label>
+          </form>
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+          <button type="submit" form="user-form" class="btn btn-primary">${isEdit ? "Update User" : "Create User"}</button>
+        `,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#user-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const payload = {
+              full_name: fd.get("full_name").trim(),
+              email: fd.get("email").trim() || null,
+              phone: fd.get("phone").trim(),
+              role: fd.get("role"),
+              is_active: fd.get("is_active") === "on",
+            };
+            const pw = fd.get("password");
+            if (pw) payload.password = pw;
+            if (!isEdit) payload.username = fd.get("username").trim();
+
+            try {
+              if (isEdit) {
+                await api.patch(`/accounts/users/${existing.id}/`, payload);
+                toast.success("User updated.");
+              } else {
+                await api.post("/accounts/users/", payload);
+                toast.success("User created.");
+              }
+              close();
+              usersTable.reload();
+            } catch (err) {
+              const detail = err.errors ? JSON.stringify(err.errors) : err.message;
+              toast.error(detail);
+            }
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "admin", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+
+      const rolesResp = await api.get("/accounts/roles/", { params: { page_size: 100 } });
+      rolesCache = rolesResp.items || [];
+      renderStaffDirectory();
+
+      usersTable = new DataTable("#users-table", {
+        columns: [
+          { key: "username", label: "Username", sortable: true },
+          { key: "full_name", label: "Full Name", sortable: true },
+          { key: "role_detail", label: "Role", render: (u) => `<span class="badge badge-info">${escapeHTML(u.role_detail?.name || "None")}</span>` },
+          {
+            key: "is_active",
+            label: "Status",
+            render: (u) =>
+              u.is_locked
+                ? `<span class="badge badge-danger">Locked</span>`
+                : u.is_active
+                ? `<span class="badge badge-success">Active</span>`
+                : `<span class="badge badge-neutral">Inactive</span>`,
+          },
+          {
+            key: "actions",
+            label: "Actions",
+            render: (u) => `
+              <div class="flex gap-2">
+                <button type="button" class="btn btn-secondary btn-sm" data-edit="${escapeHTML(u.id)}">Edit</button>
+                ${u.is_locked ? `<button type="button" class="btn btn-primary btn-sm" data-unlock="${escapeHTML(u.id)}">Unlock</button>` : ""}
+                <button type="button" class="btn btn-danger btn-sm" data-del="${escapeHTML(u.id)}" data-name="${escapeHTML(u.username)}">Delete</button>
+              </div>
+            `,
+          },
+        ],
+        fetchData: (q) => api.get("/accounts/users/", { params: q }),
+      });
+
+      document.getElementById("users-table").addEventListener("click", async (e) => {
+        const editBtn = e.target.closest("[data-edit]");
+        const unlockBtn = e.target.closest("[data-unlock]");
+        const delBtn = e.target.closest("[data-del]");
+
+        if (editBtn) {
+          const item = await api.get(`/accounts/users/${editBtn.dataset.edit}/`);
+          openUserModal(item);
+        } else if (unlockBtn) {
+          await api.post(`/accounts/users/${unlockBtn.dataset.unlock}/unlock/`, {});
+          toast.success("Account unlocked.");
+          usersTable.reload();
+        } else if (delBtn) {
+          const ok = await confirmAction({ title: "Deactivate User", message: `Archive user '${delBtn.dataset.name}'?` });
+          if (ok) {
+            try {
+              await api.delete(`/accounts/users/${delBtn.dataset.del}/`);
+              toast.success("User archived.");
+              usersTable.reload();
+            } catch (err) {
+              toast.error(err.message);
+            }
+          }
+        }
+      });
+
+      document.getElementById("new-user-btn").addEventListener("click", () => openUserModal());
+      document.getElementById("staff-dir-search").addEventListener("input", renderStaffDirectory);
+      document.getElementById("add-staff-dir-btn").addEventListener("click", () => openStaffFormModal());
+      document.getElementById("apply-leave-btn").addEventListener("click", openApplyLeaveModal);
+
+      document.getElementById("staff-dir-tbody").addEventListener("click", (e) => {
+        const viewBtn = e.target.closest("[data-staff-view]");
+        const editBtn = e.target.closest("[data-staff-edit]");
+        if (viewBtn) openStaffProfileModal(viewBtn.dataset.staffView);
+        if (editBtn) {
+          const s = hmsData.getAll().staff.find((x) => x.id === editBtn.dataset.staffEdit);
+          if (s) openStaffFormModal(s);
+        }
+      });
+
+      document.getElementById("leaves-dir-tbody").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-leave-action]");
+        if (!btn) return;
+        const cur = hmsData.getAll();
+        const lv = (cur.leaveRequests || []).find((x) => x.id === btn.dataset.leaveId);
+        if (!lv) return;
+        lv.status = btn.dataset.leaveAction;
+        if (lv.status === "Approved") {
+          const st = cur.staff.find((s) => s.staffId === lv.staffId);
+          if (st) {
+            if (lv.leaveType === "Annual Leave") st.annualLeaves = Math.max(0, (st.annualLeaves ?? 14) - lv.days);
+            else if (lv.leaveType === "Sick Leave") st.sickLeaves = Math.max(0, (st.sickLeaves ?? 10) - lv.days);
+            else st.casualLeaves = Math.max(0, (st.casualLeaves ?? 8) - lv.days);
+          }
+        }
+        hmsData.saveAll(cur);
+        toast.success(`Leave ${lv.status.toLowerCase()} for ${lv.staffName}.`);
+        renderStaffDirectory();
+      });
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const target = btn.dataset.tab;
+          ["users-tab", "staff-dir-tab", "audit-tab"].forEach((id) => {
+            document.getElementById(id).classList.toggle("hidden", id !== target);
+          });
+
+          if (target === "audit-tab" && !auditTable) {
+            auditTable = new DataTable("#audit-table", {
+              columns: [
+                { key: "attempted_username", label: "Username", sortable: true },
+                { key: "success", label: "Result", render: (r) => r.success ? `<span class="badge badge-success">Success</span>` : `<span class="badge badge-danger">Failed</span>` },
+                { key: "ip_address", label: "IP" },
+                { key: "failure_reason", label: "Notes" },
+                { key: "created_at", label: "Time", sortable: true },
+              ],
+              fetchData: (q) => api.get("/accounts/login-history/", { params: q }),
+            });
+          }
+        });
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

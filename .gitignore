@@ -1,0 +1,10 @@
+﻿__pycache__/
+*.pyc
+.env
+*.sqlite3
+hms_backend/staticfiles/
+hms_backend/media/
+node_modules/
+.vercel/
+.venv/
+venv/

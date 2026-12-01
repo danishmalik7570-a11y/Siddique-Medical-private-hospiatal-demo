@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Form &amp; Print Builder | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+  <script src="/assets/lib/sortable.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Form &amp; Print Builder</span></div>
+            <h1>Drag-and-Drop Form &amp; Print Layout Designer</h1>
+          </div>
+          <div class="flex gap-2">
+            <select id="template-select" class="form-control" style="width: auto;"></select>
+            <button type="button" id="save-template-btn" class="btn btn-primary" data-module="formbuilder" data-action="edit">Save New Version</button>
+            <button type="button" onclick="window.print()" class="btn btn-secondary" data-module="formbuilder" data-action="print">
+              <span data-icon="printer" data-icon-size="16"></span> Print Preview
+            </button>
+          </div>
+        </div>
+
+        <div class="fb-workspace">
+          <!-- Field Palette -->
+          <section class="card no-print">
+            <div class="card-header"><h2 class="card-title">Add Field</h2></div>
+            <div class="card-body" id="field-palette">
+              <button type="button" class="fb-field-chip" data-add-type="section"><span>Section Header</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="autofill"><span>Auto-Fill (MRN/Name)</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="text"><span>Text Input</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="textarea"><span>Multiline Notes</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="number"><span>Numeric / PKR</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="date"><span>Date (DD-MM-YYYY)</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="dropdown"><span>Dropdown Select</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="table"><span>Repeating Table</span><span>+</span></button>
+              <button type="button" class="fb-field-chip" data-add-type="signature"><span>Signature Block</span><span>+</span></button>
+            </div>
+          </section>
+
+          <!-- Drag-and-Drop Canvas -->
+          <section class="card no-print">
+            <div class="card-header">
+              <h2 class="card-title" id="canvas-title">Template Designer</h2>
+              <span id="version-badge" class="badge badge-info">v1</span>
+            </div>
+            <div class="card-body">
+              <div id="fb-canvas"></div>
+            </div>
+          </section>
+
+          <!-- Live Print Paper Preview -->
+          <section class="card">
+            <div class="card-header no-print">
+              <h2 class="card-title">Live Print Preview</h2>
+              <span id="paper-badge" class="badge badge-neutral">A4</span>
+            </div>
+            <div class="card-body" id="fb-live-preview"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let currentTemplate = null;
+    let sortableInstance = null;
+
+    function renderPreview() {
+      if (!currentTemplate) return;
+      document.getElementById("canvas-title").textContent = `${currentTemplate.name} (${currentTemplate.module})`;
+      document.getElementById("version-badge").textContent = `v${currentTemplate.version}`;
+      document.getElementById("paper-badge").textContent = currentTemplate.paper;
+
+      document.getElementById("fb-live-preview").innerHTML = `
+        <div style="border-bottom: 2px solid var(--color-navy); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+          <div class="fw-600" style="color: var(--color-navy);">SIDDIQUE MEDICAL HOSPITAL</div>
+          <div class="text-xs text-muted">${escapeHTML(currentTemplate.name)} &bull; Paper: ${escapeHTML(currentTemplate.paper)} &bull; Version ${currentTemplate.version}</div>
+        </div>
+        ${currentTemplate.fields
+          .map((f) => {
+            if (f.type === "section") {
+              return `<div class="form-section-title">${escapeHTML(f.label)}</div>`;
+            }
+            if (f.type === "signature") {
+              return `<div class="mt-6" style="border-top: 1px dashed var(--color-border-strong); padding-top: 0.35rem; width: 65%; font-size: 0.75rem;">${escapeHTML(f.label)}</div>`;
+            }
+            return `
+              <div class="form-group">
+                <label class="form-label text-xs">${escapeHTML(f.label)} ${f.required ? '<span class="required-mark">*</span>' : ""}</label>
+                ${
+                  f.type === "textarea"
+                    ? `<textarea class="form-control" rows="2" placeholder="Enter ${escapeHTML(f.label)}..."></textarea>`
+                    : `<input type="text" class="form-control" placeholder="${f.type === "autofill" ? "[Auto-filled from record]" : escapeHTML(f.label)}" />`
+                }
+              </div>`;
+          })
+          .join("")}
+      `;
+    }
+
+    function renderCanvas() {
+      const db = hmsData.getAll();
+      const select = document.getElementById("template-select");
+      select.innerHTML = db.formTemplates.map((t) => `<option value="${escapeHTML(t.id)}" ${t.id === currentTemplate?.id ? "selected" : ""}>${escapeHTML(t.name)} (v${t.version})</option>`).join("");
+
+      const canvas = document.getElementById("fb-canvas");
+      canvas.innerHTML = currentTemplate.fields
+        .map(
+          (f) => `
+        <div class="fb-canvas-item" data-field-id="${escapeHTML(f.id)}">
+          <div>
+            <div class="fw-600 text-sm">${escapeHTML(f.label)}</div>
+            <div class="text-xs text-muted">Type: ${escapeHTML(f.type)}</div>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" data-remove-field="${escapeHTML(f.id)}">&times;</button>
+        </div>`
+        )
+        .join("");
+
+      if (sortableInstance) sortableInstance.destroy();
+      if (window.Sortable) {
+        sortableInstance = new window.Sortable(canvas, {
+          animation: 150,
+          onEnd: () => {
+            const orderIds = Array.from(canvas.children).map((el) => el.dataset.fieldId);
+            currentTemplate.fields.sort((a, b) => orderIds.indexOf(a.id) - orderIds.indexOf(b.id));
+            renderPreview();
+          },
+        });
+      }
+      renderPreview();
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "formbuilder", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+
+      const db = hmsData.getAll();
+      currentTemplate = JSON.parse(JSON.stringify(db.formTemplates[0]));
+      renderCanvas();
+
+      document.getElementById("template-select").addEventListener("change", (e) => {
+        const fresh = hmsData.getAll().formTemplates.find((t) => t.id === e.target.value);
+        if (fresh) {
+          currentTemplate = JSON.parse(JSON.stringify(fresh));
+          renderCanvas();
+        }
+      });
+
+      document.getElementById("field-palette").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-add-type]");
+        if (!btn) return;
+        const type = btn.dataset.addType;
+        const label = window.prompt(`Field label for '${type}':`, `New ${type} field`);
+        if (!label) return;
+        currentTemplate.fields.push({ id: `f-${Date.now()}`, type, label: label.trim(), required: type !== "section" });
+        renderCanvas();
+      });
+
+      document.getElementById("fb-canvas").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-remove-field]");
+        if (!btn) return;
+        currentTemplate.fields = currentTemplate.fields.filter((f) => f.id !== btn.dataset.removeField);
+        renderCanvas();
+      });
+
+      document.getElementById("save-template-btn").addEventListener("click", () => {
+        const cur = hmsData.getAll();
+        const idx = cur.formTemplates.findIndex((t) => t.id === currentTemplate.id);
+        currentTemplate.version += 1;
+        cur.formTemplates[idx] = JSON.parse(JSON.stringify(currentTemplate));
+        hmsData.saveAll(cur);
+        toast.success(`Saved ${currentTemplate.name} as version v${currentTemplate.version}.`);
+        renderCanvas();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

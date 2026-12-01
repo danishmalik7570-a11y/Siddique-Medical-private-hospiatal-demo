@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ultrasound &amp; Radiology | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Ultrasound / Radiology</span></div>
+            <h1>Ultrasound &amp; Radiology Reporting</h1>
+          </div>
+          <button type="button" id="new-rad-btn" class="btn btn-primary" data-module="radiology" data-action="create">
+            <span data-icon="plus" data-icon-size="16"></span> Order Scan
+          </button>
+        </div>
+
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Imaging Worklist</h2></div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead><tr><th>Scan No</th><th>Patient (MRN)</th><th>Study</th><th>Fee</th><th>Findings</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
+                <tbody id="rad-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    const SCAN_CATALOG = [
+      { name: "Ultrasound Whole Abdomen", price: 2200 },
+      { name: "Ultrasound Pelvis / Obstetric", price: 2500 },
+      { name: "Ultrasound KUB", price: 2000 },
+      { name: "Digital X-Ray Chest PA", price: 1400 },
+    ];
+
+    function renderRadiology() {
+      const db = hmsData.getAll();
+      const canEdit = store.hasPermission("radiology", "edit");
+      const canPrint = store.hasPermission("radiology", "print");
+      document.getElementById("rad-tbody").innerHTML = db.radiologyOrders
+        .map(
+          (r) => `
+        <tr>
+          <td class="text-mono fw-600">${escapeHTML(r.scanNo)}</td>
+          <td><div class="fw-600">${escapeHTML(r.patientName)}</div><div class="text-xs text-muted">${escapeHTML(r.mrn)}</div></td>
+          <td>${escapeHTML(r.scanType)}</td>
+          <td>${escapeHTML(formatPKR(r.price))}</td>
+          <td class="text-sm">${escapeHTML(r.findings || "Awaiting report")}</td>
+          <td><span class="badge ${r.status === "Signed Off" ? "badge-success" : "badge-info"}">${escapeHTML(r.status)}</span></td>
+          <td class="no-print">
+            <div class="flex gap-2">
+              ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-report="${escapeHTML(r.id)}">Write Report</button>` : ""}
+              ${canPrint ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print</button>` : ""}
+            </div>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function openNewScanModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Order Ultrasound / Radiology Study",
+        bodyHTML: `
+          <form id="new-rad-form">
+            <div class="form-group">
+              <label class="form-label">Patient</label>
+              <select name="mrn" class="form-control">
+                ${db.patients.map((p) => `<option value="${escapeHTML(p.mrn)}">${escapeHTML(p.name)} (${escapeHTML(p.mrn)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Scan Type</label>
+              <select name="scanIdx" class="form-control">
+                ${SCAN_CATALOG.map((s, i) => `<option value="${i}">${escapeHTML(s.name)} — ${escapeHTML(formatPKR(s.price))}</option>`).join("")}
+              </select>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="new-rad-form" class="btn btn-primary">Schedule Scan</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#new-rad-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const patient = cur.patients.find((p) => p.mrn === fd.get("mrn"));
+            const scan = SCAN_CATALOG[Number(fd.get("scanIdx"))];
+            cur.sequences.rad += 1;
+            cur.sequences.inv += 1;
+            const today = new Date().toISOString().slice(0, 10);
+            cur.radiologyOrders.unshift({
+              id: `rad-${Date.now()}`,
+              scanNo: `SMH-RAD-2026-${String(cur.sequences.rad).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              scanType: scan.name,
+              price: scan.price,
+              status: "Scheduled",
+              findings: "",
+              date: today,
+            });
+            cur.invoices.unshift({
+              id: `inv-${Date.now()}`,
+              invoiceNo: `SMH-INV-2026-${String(cur.sequences.inv).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              department: "Radiology",
+              description: scan.name,
+              total: scan.price,
+              paid: 0,
+              discount: 0,
+              status: "Pending",
+              method: "Cash",
+              date: today,
+            });
+            hmsData.saveAll(cur);
+            toast.success("Scan ordered & billed.");
+            close();
+            renderRadiology();
+          });
+        },
+      });
+    }
+
+    function openReportModal(id) {
+      const db = hmsData.getAll();
+      const item = db.radiologyOrders.find((r) => r.id === id);
+      if (!item) return;
+      openModal({
+        title: `Radiology Report — ${item.scanNo}`,
+        bodyHTML: `
+          <form id="rad-report-form">
+            <div class="form-group">
+              <label class="form-label">Sonographic / Radiological Findings</label>
+              <textarea name="findings" class="form-control" rows="4" required>${escapeHTML(item.findings)}</textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Status</label>
+              <select name="status" class="form-control">
+                ${["Scheduled", "Draft Report", "Signed Off"].map((s) => `<option ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="rad-report-form" class="btn btn-primary">Save &amp; Sign Off</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#rad-report-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const idx = cur.radiologyOrders.findIndex((x) => x.id === item.id);
+            cur.radiologyOrders[idx].findings = fd.get("findings");
+            cur.radiologyOrders[idx].status = fd.get("status");
+            hmsData.saveAll(cur);
+            toast.success("Radiology report updated.");
+            close();
+            renderRadiology();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "radiology", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderRadiology();
+      document.getElementById("new-rad-btn").addEventListener("click", openNewScanModal);
+      document.getElementById("rad-tbody").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-report]");
+        if (btn) openReportModal(btn.dataset.report);
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
+

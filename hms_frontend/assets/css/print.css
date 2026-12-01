@@ -1,0 +1,51 @@
+/* ==========================================================================
+   Print Stylesheet — A4 Reports & 80mm Thermal Receipts
+   ========================================================================== */
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt;
+  }
+
+  .sidebar,
+  .topbar,
+  .impersonation-banner,
+  .no-print,
+  .toast-container,
+  .modal-backdrop {
+    display: none !important;
+  }
+
+  .main-wrapper {
+    margin-left: 0 !important;
+  }
+
+  .page-content {
+    padding: 0 !important;
+  }
+
+  .card {
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  /* 80mm Thermal Receipt Mode */
+  body.print-thermal-80mm {
+    width: 80mm;
+    font-size: 9pt;
+    margin: 0;
+  }
+
+  body.print-thermal-80mm @page {
+    size: 80mm auto;
+    margin: 3mm;
+  }
+}
+

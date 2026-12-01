@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OPD Triage, Vitals &amp; Live Queue | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+  <style>
+    .now-calling-banner {
+      background: linear-gradient(135deg, var(--color-navy), var(--color-primary));
+      color: #ffffff;
+      border-radius: var(--radius-lg);
+      padding: var(--space-4) var(--space-6);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+      margin-bottom: var(--space-5);
+      box-shadow: var(--shadow-md);
+    }
+    .calling-token-pill {
+      background: #ffffff;
+      color: var(--color-navy);
+      font-family: var(--font-mono);
+      font-size: 1.5rem;
+      font-weight: 800;
+      padding: 0.45rem 1rem;
+      border-radius: var(--radius-md);
+      letter-spacing: 0.04em;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>OPD &amp; Triage Flow</span></div>
+            <h1>OPD Flow: Reception &rarr; Vitals &rarr; Doctor Call</h1>
+          </div>
+          <div class="flex gap-2" style="flex-wrap: wrap;">
+            <a href="/pages/opd/display.html" target="_blank" class="btn btn-secondary">Waiting Area Screen &#8599;</a>
+            <button type="button" id="call-next-btn" class="btn btn-secondary hidden">Call Next Ready Patient</button>
+            <button type="button" id="issue-token-btn" class="btn btn-primary" data-module="opd" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> Issue OPD Token
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Now Calling Banner (Synced across Reception, Nurse & Doctor) -->
+        <section class="now-calling-banner no-print" aria-live="polite">
+          <div class="flex items-center gap-4">
+            <div id="calling-token" class="calling-token-pill">—</div>
+            <div>
+              <div class="text-xs" style="text-transform: uppercase; letter-spacing: 0.08em; color: #bae6fd;">
+                Now Calling / Serving on Waiting Screen
+              </div>
+              <div id="calling-patient" class="fw-600" style="font-size: 1.15rem;">No active call</div>
+              <div id="calling-doctor" class="text-sm" style="color: #e0f2fe;">—</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs" style="color: #bae6fd;">Last Called</div>
+            <div id="calling-time" class="fw-600 text-mono">—</div>
+          </div>
+        </section>
+
+        <!-- Pipeline Stage Filter Tabs -->
+        <div class="tabs-bar no-print" id="opd-stage-tabs">
+          <button type="button" class="tab-btn active" data-stage="ALL">All Tokens</button>
+          <button type="button" class="tab-btn" data-stage="Checked In">1. Checked In (Reception)</button>
+          <button type="button" class="tab-btn" data-stage="Waiting for Vitals">2. Waiting for Vitals</button>
+          <button type="button" class="tab-btn" data-stage="Ready for Doctor">3. Ready for Doctor</button>
+          <button type="button" class="tab-btn" data-stage="In Consultation">4. In Consultation</button>
+          <button type="button" class="tab-btn" data-stage="Completed">5. Completed</button>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Live OPD Queue Pipeline</h2>
+            <span class="badge badge-info">Auto-syncs across Reception, Nursing &amp; Doctor</span>
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Patient (MRN)</th>
+                    <th>Doctor / Room</th>
+                    <th>Vitals (BP / Temp / SpO2)</th>
+                    <th>Complaint / Diagnosis</th>
+                    <th>Stage</th>
+                    <th class="no-print">Workflow Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="opd-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { confirmAction, openModal } from "/assets/js/core/modal.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let activeStage = "ALL";
+    let currentUser = null;
+
+    function playCallChime() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, ctx.currentTime);
+        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.42);
+      } catch {
+        // Audio context blocked before interaction
+      }
+    }
+
+    function stageBadgeClass(status) {
+      if (status === "Completed") return "badge-success";
+      if (status === "In Consultation") return "badge-danger";
+      if (status === "Ready for Doctor") return "badge-primary";
+      if (status === "Waiting for Vitals") return "badge-warning";
+      return "badge-info";
+    }
+
+    function renderQueue() {
+      const db = hmsData.getAll();
+      const ac = db.activeCall;
+      document.getElementById("calling-token").textContent = ac?.token || "—";
+      document.getElementById("calling-patient").textContent = ac ? `${ac.patientName} (${ac.mrn})` : "No active call";
+      document.getElementById("calling-doctor").textContent = ac ? `${ac.doctor} — ${ac.room}` : "—";
+      document.getElementById("calling-time").textContent = ac?.calledAt || "—";
+
+      const roleSlug = currentUser?.effective_role?.slug || "";
+      const isDoctor = roleSlug === "doctor" || currentUser?.is_super_admin || roleSlug === "admin_manager";
+      const isNurseOrReception = ["receptionist", "nurse", "admin_manager", "super_admin"].includes(roleSlug) || currentUser?.is_super_admin;
+      const canDelete = store.hasPermission("opd", "delete");
+
+      document.getElementById("call-next-btn").classList.toggle("hidden", !isDoctor);
+
+      const rows = activeStage === "ALL" ? db.opdQueue : db.opdQueue.filter((q) => q.status === activeStage);
+      document.getElementById("opd-tbody").innerHTML = rows.length
+        ? rows.map((q) => `
+          <tr>
+            <td class="text-mono fw-600">${escapeHTML(q.token)}</td>
+            <td><div class="fw-600">${escapeHTML(q.patientName)}</div><div class="text-xs text-muted">${escapeHTML(q.mrn)}</div></td>
+            <td><div>${escapeHTML(q.doctor)}</div><div class="text-xs text-muted">${escapeHTML(q.room || q.department)}</div></td>
+            <td class="text-xs">
+              ${q.bp ? `BP: <strong>${escapeHTML(q.bp)}</strong> | T: ${escapeHTML(q.temp || "—")} | SpO2: ${escapeHTML(q.spo2 || "—")}` : '<span class="text-muted">Not recorded</span>'}
+            </td>
+            <td class="text-sm">${escapeHTML(q.diagnosis || q.complaint || "—")}</td>
+            <td><span class="badge ${stageBadgeClass(q.status)}">${escapeHTML(q.status)}</span></td>
+            <td class="no-print">
+              <div class="flex gap-2" style="flex-wrap: wrap;">
+                ${q.status === "Checked In" && isNurseOrReception ? `<button type="button" class="btn btn-secondary btn-sm" data-to-vitals="${escapeHTML(q.id)}">Send to Vitals</button>` : ""}
+                ${["Checked In", "Waiting for Vitals"].includes(q.status) && isNurseOrReception ? `<button type="button" class="btn btn-primary btn-sm" data-vitals="${escapeHTML(q.id)}">Record Vitals &amp; Send</button>` : ""}
+                ${q.status === "Ready for Doctor" && isDoctor ? `<button type="button" class="btn btn-primary btn-sm" data-call="${escapeHTML(q.id)}">Call Token</button>` : ""}
+                ${["Ready for Doctor", "In Consultation"].includes(q.status) && isDoctor ? `<button type="button" class="btn btn-secondary btn-sm" data-consult="${escapeHTML(q.id)}">Consult &amp; Rx</button>` : ""}
+                ${q.status === "Completed" ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print Rx</button>` : ""}
+                ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" data-del-token="${escapeHTML(q.id)}">&times;</button>` : ""}
+              </div>
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="7"><div class="empty-state">No patients in this stage.</div></td></tr>`;
+    }
+
+    function callPatientToScreen(visitId) {
+      const db = hmsData.getAll();
+      const visit = db.opdQueue.find((q) => q.id === visitId);
+      if (!visit) return;
+      visit.status = "In Consultation";
+      db.activeCall = {
+        token: visit.token,
+        patientName: visit.patientName,
+        mrn: visit.mrn,
+        doctor: visit.doctor,
+        room: visit.room || "OPD Room 01",
+        calledAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      };
+      hmsData.saveAll(db);
+      playCallChime();
+      toast.success(`Calling ${visit.token} (${visit.patientName}) to ${db.activeCall.room}.`);
+      renderQueue();
+    }
+
+    function openVitalsModal(visitId) {
+      const db = hmsData.getAll();
+      const visit = db.opdQueue.find((q) => q.id === visitId);
+      if (!visit) return;
+      openModal({
+        title: `Triage Vitals — ${visit.patientName} (${visit.token})`,
+        bodyHTML: `
+          <form id="vitals-form">
+            <div class="form-grid-3">
+              <div class="form-group"><label class="form-label">BP (mmHg) *</label><input type="text" name="bp" class="form-control" value="${escapeHTML(visit.bp || "120/80")}" required /></div>
+              <div class="form-group"><label class="form-label">Temp (&deg;F) *</label><input type="text" name="temp" class="form-control" value="${escapeHTML(visit.temp || "98.6 F")}" required /></div>
+              <div class="form-group"><label class="form-label">Pulse (bpm)</label><input type="text" name="pulse" class="form-control" value="${escapeHTML(visit.pulse || "78")}" /></div>
+              <div class="form-group"><label class="form-label">SpO2 (%)</label><input type="text" name="spo2" class="form-control" value="${escapeHTML(visit.spo2 || "98%")}" /></div>
+              <div class="form-group"><label class="form-label">Weight (kg)</label><input type="text" name="weight" class="form-control" value="${escapeHTML(visit.weight || "68")}" /></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Chief Complaint *</label>
+              <textarea name="complaint" class="form-control" rows="2" required placeholder="Fever, cough, headache...">${escapeHTML(visit.complaint || "")}</textarea>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="vitals-form" class="btn btn-primary">Save Vitals &amp; Send to Doctor</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#vitals-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const v = cur.opdQueue.find((x) => x.id === visit.id);
+            v.bp = fd.get("bp").trim();
+            v.temp = fd.get("temp").trim();
+            v.pulse = fd.get("pulse").trim();
+            v.spo2 = fd.get("spo2").trim();
+            v.weight = fd.get("weight").trim();
+            v.complaint = fd.get("complaint").trim();
+            v.status = "Ready for Doctor";
+            hmsData.saveAll(cur);
+            toast.success(`Vitals saved. ${v.token} sent to ${v.doctor}.`);
+            close();
+            renderQueue();
+          });
+        },
+      });
+    }
+
+    function openConsultModal(visitId) {
+      const db = hmsData.getAll();
+      const visit = db.opdQueue.find((q) => q.id === visitId);
+      if (!visit) return;
+      openModal({
+        title: `Doctor Consultation — ${visit.patientName} (${visit.token})`,
+        bodyHTML: `
+          <form id="consult-form">
+            <div class="alert alert-info text-xs">
+              Vitals: BP ${escapeHTML(visit.bp || "—")} &bull; Temp ${escapeHTML(visit.temp || "—")} &bull; SpO2 ${escapeHTML(visit.spo2 || "—")} &bull; Complaint: ${escapeHTML(visit.complaint || "—")}
+            </div>
+            <div class="form-group">
+              <label class="form-label">Diagnosis (ICD-10) *</label>
+              <input type="text" name="diagnosis" class="form-control" value="${escapeHTML(visit.diagnosis || "")}" required placeholder="e.g. Acute Bronchitis (J20.9)" />
+            </div>
+            <div class="form-section-title">Send Prescription to Pharmacy POS</div>
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label">Medicine</label>
+                <select name="medId" class="form-control">
+                  <option value="">-- Optional --</option>
+                  ${db.medicines.map((m) => `<option value="${escapeHTML(m.id)}">${escapeHTML(m.brand)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">Qty</label><input type="number" name="medQty" class="form-control" value="10" min="1" /></div>
+              <div class="form-group"><label class="form-label">Dosage</label><input type="text" name="medDose" class="form-control" value="1 Tab BD x 5 days" /></div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Order Lab Test (Optional)</label>
+                <select name="labTest" class="form-control">
+                  <option value="">-- None --</option>
+                  <option value="Complete Blood Count (CBC)|1100">Complete Blood Count (CBC) — PKR 1,100</option>
+                  <option value="Liver Function Test (LFT)|1800">Liver Function Test (LFT) — PKR 1,800</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Order Ultrasound (Optional)</label>
+                <select name="scanType" class="form-control">
+                  <option value="">-- None --</option>
+                  <option value="Ultrasound Whole Abdomen|2200">Ultrasound Whole Abdomen — PKR 2,200</option>
+                </select>
+              </div>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="consult-form" class="btn btn-primary">Complete Consultation &amp; Send Orders</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#consult-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const v = cur.opdQueue.find((x) => x.id === visit.id);
+            const today = new Date().toISOString().slice(0, 10);
+            v.diagnosis = fd.get("diagnosis").trim();
+            v.status = "Completed";
+
+            const medId = fd.get("medId");
+            if (medId) {
+              const med = cur.medicines.find((m) => m.id === medId);
+              cur.sequences.rx = (cur.sequences.rx || 11) + 1;
+              cur.prescriptions = cur.prescriptions || [];
+              cur.prescriptions.unshift({
+                id: `rx-${Date.now()}`,
+                rxNo: `SMH-RX-2026-${String(cur.sequences.rx).padStart(6, "0")}`,
+                mrn: v.mrn,
+                patientName: v.patientName,
+                doctor: v.doctor,
+                date: today,
+                status: "Pending",
+                items: [{ medId: med.id, brand: med.brand, qty: Number(fd.get("medQty") || 10), dose: fd.get("medDose").trim() }],
+              });
+            }
+
+            const labVal = fd.get("labTest");
+            if (labVal) {
+              const [testName, price] = labVal.split("|");
+              cur.sequences.lab += 1;
+              cur.labOrders.unshift({
+                id: `lab-${Date.now()}`,
+                labNo: `SMH-LAB-2026-${String(cur.sequences.lab).padStart(6, "0")}`,
+                mrn: v.mrn,
+                patientName: v.patientName,
+                testName,
+                sampleType: "Blood / Serum",
+                price: Number(price),
+                status: "Ordered",
+                resultSummary: "",
+                critical: false,
+                date: today,
+              });
+            }
+
+            const scanVal = fd.get("scanType");
+            if (scanVal) {
+              const [scanType, price] = scanVal.split("|");
+              cur.sequences.rad += 1;
+              cur.radiologyOrders.unshift({
+                id: `rad-${Date.now()}`,
+                scanNo: `SMH-RAD-2026-${String(cur.sequences.rad).padStart(6, "0")}`,
+                mrn: v.mrn,
+                patientName: v.patientName,
+                scanType,
+                price: Number(price),
+                status: "Scheduled",
+                findings: "",
+                date: today,
+              });
+            }
+
+            hmsData.saveAll(cur);
+            toast.success("Consultation completed; orders dispatched to Pharmacy/Lab.");
+            close();
+            renderQueue();
+          });
+        },
+      });
+    }
+
+    function openTokenModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Issue OPD Token (Reception Desk)",
+        bodyHTML: `
+          <form id="opd-token-form">
+            <div class="form-group">
+              <label class="form-label">Select Patient *</label>
+              <select name="mrn" class="form-control">
+                ${db.patients.map((p) => `<option value="${escapeHTML(p.mrn)}">${escapeHTML(p.name)} (${escapeHTML(p.mrn)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Doctor &amp; Room *</label>
+                <select name="doctor" class="form-control">
+                  <option value="Dr. Salman Qureshi (Medicine)|OPD Room 01">Dr. Salman Qureshi — Room 01</option>
+                  <option value="Dr. Hina Farooq (Gynae)|OPD Room 02">Dr. Hina Farooq — Room 02</option>
+                  <option value="Dr. Usman Ali (Pediatrics)|OPD Room 03">Dr. Usman Ali — Room 03</option>
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">Fee (PKR)</label><input type="number" name="fee" class="form-control" value="1500" required /></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Initial Stage</label>
+              <select name="status" class="form-control">
+                <option value="Waiting for Vitals">Send Directly to Nursing Vitals</option>
+                <option value="Checked In">Hold at Reception (Checked In)</option>
+              </select>
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="opd-token-form" class="btn btn-primary">Issue Token</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#opd-token-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const [doctor, room] = fd.get("doctor").split("|");
+            const fee = Number(fd.get("fee"));
+            const cur = hmsData.getAll();
+            const patient = cur.patients.find((p) => p.mrn === fd.get("mrn"));
+            cur.sequences.opd += 1;
+            cur.sequences.inv += 1;
+            const token = `T-${cur.sequences.opd}`;
+            const today = new Date().toISOString().slice(0, 10);
+            cur.opdQueue.unshift({
+              id: `opd-${Date.now()}`,
+              token,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              doctor,
+              room,
+              department: "OPD",
+              fee,
+              status: fd.get("status"),
+              bp: "",
+              temp: "",
+              pulse: "",
+              spo2: "",
+              weight: "",
+              complaint: "",
+              diagnosis: "",
+              date: today,
+            });
+            cur.invoices.unshift({
+              id: `inv-${Date.now()}`,
+              invoiceNo: `SMH-INV-2026-${String(cur.sequences.inv).padStart(6, "0")}`,
+              mrn: patient.mrn,
+              patientName: patient.name,
+              department: "OPD",
+              description: `OPD Token ${token} — ${doctor}`,
+              total: fee,
+              paid: fee,
+              discount: 0,
+              status: "Paid",
+              method: "Cash",
+              date: today,
+            });
+            hmsData.saveAll(cur);
+            toast.success(`Token ${token} issued (${fd.get("status")}).`);
+            close();
+            renderQueue();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      currentUser = await initShell({ requiredModule: "opd", requiredAction: "view" });
+      if (!currentUser) return;
+      hydrateIcons(document);
+      renderQueue();
+      hmsData.subscribeSync(() => renderQueue());
+
+      document.getElementById("opd-stage-tabs").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-stage]");
+        if (!btn) return;
+        document.querySelectorAll("#opd-stage-tabs .tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeStage = btn.dataset.stage;
+        renderQueue();
+      });
+
+      document.getElementById("issue-token-btn").addEventListener("click", openTokenModal);
+      document.getElementById("call-next-btn").addEventListener("click", () => {
+        const nextReady = hmsData.getAll().opdQueue.find((q) => q.status === "Ready for Doctor");
+        if (!nextReady) {
+          toast.info("No patients currently waiting with completed vitals.");
+          return;
+        }
+        callPatientToScreen(nextReady.id);
+      });
+
+      document.getElementById("opd-tbody").addEventListener("click", async (e) => {
+        const toVitals = e.target.closest("[data-to-vitals]");
+        const vitals = e.target.closest("[data-vitals]");
+        const call = e.target.closest("[data-call]");
+        const consult = e.target.closest("[data-consult]");
+        const del = e.target.closest("[data-del-token]");
+
+        if (toVitals) {
+          const cur = hmsData.getAll();
+          const v = cur.opdQueue.find((x) => x.id === toVitals.dataset.toVitals);
+          v.status = "Waiting for Vitals";
+          hmsData.saveAll(cur);
+          toast.info(`${v.token} sent to Nursing / Vitals Desk.`);
+          renderQueue();
+        } else if (vitals) {
+          openVitalsModal(vitals.dataset.vitals);
+        } else if (call) {
+          callPatientToScreen(call.dataset.call);
+        } else if (consult) {
+          openConsultModal(consult.dataset.consult);
+        } else if (del) {
+          const ok = await confirmAction({ title: "Cancel Token", message: "Remove this OPD token from queue?" });
+          if (ok) {
+            const cur = hmsData.getAll();
+            cur.opdQueue = cur.opdQueue.filter((x) => x.id !== del.dataset.delToken);
+            hmsData.saveAll(cur);
+            toast.success("OPD token removed.");
+            renderQueue();
+          }
+        }
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

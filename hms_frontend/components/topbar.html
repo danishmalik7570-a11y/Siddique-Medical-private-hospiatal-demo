@@ -1,0 +1,53 @@
+<header class="topbar no-print">
+  <div class="topbar-left">
+    <button
+      id="sidebar-toggle-btn"
+      type="button"
+      class="btn btn-ghost btn-icon"
+      aria-label="Toggle Sidebar"
+      title="Toggle Sidebar"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <div class="topbar-search">
+      <span class="topbar-search-icon" data-icon="search" data-icon-size="16"></span>
+      <input
+        type="search"
+        id="global-search-input"
+        placeholder="Search MRN, Patient, Invoice..."
+        aria-label="Global Search"
+      />
+    </div>
+  </div>
+
+  <div class="topbar-right">
+    <select
+      id="impersonate-role-select"
+      class="form-control hidden"
+      style="width: auto; padding-top: 0.35rem; padding-bottom: 0.35rem;"
+      aria-label="Preview Role"
+      title="Super Admin: Preview another role"
+    ></select>
+
+    <button type="button" class="btn btn-ghost btn-icon" id="notifications-btn" title="Notifications" aria-label="Notifications">
+      <span data-icon="bell" data-icon-size="18"></span>
+    </button>
+
+    <div class="flex items-center gap-2">
+      <div style="text-align: right;">
+        <div id="topbar-user-name" class="text-sm fw-600">Loading...</div>
+        <div id="topbar-user-role" class="text-xs text-muted">Role</div>
+      </div>
+      <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div id="impersonation-banner" class="impersonation-banner hidden no-print">
+  <span>
+    Role Preview Active: viewing HMS as <strong id="impersonated-role-label"></strong>
+  </span>
+  <button type="button" id="stop-impersonation-btn" class="btn btn-secondary btn-sm">
+    Exit Preview
+  </button>
+</div>

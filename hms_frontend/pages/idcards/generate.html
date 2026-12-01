@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Staff ID Cards | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar no-print">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Staff ID Cards</span></div>
+            <h1>CR80 Staff ID Card Generator &amp; QR Rotation</h1>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="rotate-qr-btn" class="btn btn-secondary" data-module="idcards" data-action="edit">Reissue &amp; Rotate QR</button>
+            <button type="button" onclick="window.print()" class="btn btn-primary" data-module="idcards" data-action="print">
+              <span data-icon="printer" data-icon-size="16"></span> Print CR80 Card
+            </button>
+          </div>
+        </div>
+
+        <div class="card mb-6 no-print">
+          <div class="card-body flex items-center gap-4" style="flex-wrap: wrap;">
+            <label class="form-label" style="margin: 0;">Select Staff Member:</label>
+            <select id="staff-select" class="form-control" style="max-width: 340px;"></select>
+            <select id="card-status-select" class="form-control" style="width: auto;">
+              <option>Active</option>
+              <option>Reissued</option>
+              <option>Lost</option>
+              <option>Expired</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="idcard-preview-area"></div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { renderIdCardFrontBackHTML } from "/assets/js/core/idcard-render.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let selectedId = null;
+
+    function renderCard() {
+      const db = hmsData.getAll();
+      const select = document.getElementById("staff-select");
+      select.innerHTML = db.staff.map((s) => `<option value="${escapeHTML(s.id)}" ${s.id === selectedId ? "selected" : ""}>${escapeHTML(s.name)} (${escapeHTML(s.staffId)})</option>`).join("");
+      const staff = db.staff.find((s) => s.id === selectedId) || db.staff[0];
+      if (!staff) return;
+      selectedId = staff.id;
+      document.getElementById("card-status-select").value = staff.cardStatus || "Active";
+      document.getElementById("idcard-preview-area").innerHTML = renderIdCardFrontBackHTML(staff);
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "idcards", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("staff")) selectedId = params.get("staff");
+      renderCard();
+
+      document.getElementById("staff-select").addEventListener("change", (e) => {
+        selectedId = e.target.value;
+        renderCard();
+      });
+
+      document.getElementById("card-status-select").addEventListener("change", (e) => {
+        const db = hmsData.getAll();
+        const staff = db.staff.find((s) => s.id === selectedId);
+        if (!staff) return;
+        staff.cardStatus = e.target.value;
+        hmsData.saveAll(db);
+        toast.info(`Card status set to ${staff.cardStatus}.`);
+        renderCard();
+      });
+
+      document.getElementById("rotate-qr-btn").addEventListener("click", () => {
+        const db = hmsData.getAll();
+        const staff = db.staff.find((s) => s.id === selectedId);
+        if (!staff) return;
+        staff.qrToken = `SMH-QR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
+        staff.cardStatus = "Reissued";
+        hmsData.saveAll(db);
+        toast.success(`ID card reissued & QR token rotated for ${staff.name}.`);
+        renderCard();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

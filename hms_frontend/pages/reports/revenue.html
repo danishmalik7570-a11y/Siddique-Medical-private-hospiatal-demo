@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports &amp; Analytics | Siddique Medical Hospital HMS</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+  <script src="/assets/lib/chart.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Reports &amp; Analytics</span></div>
+            <h1 id="reports-heading">Hospital Reports &amp; Analytics</h1>
+          </div>
+          <div class="flex gap-2 no-print">
+            <button type="button" id="export-csv-btn" class="btn btn-secondary" data-module="reports" data-action="export">
+              <span data-icon="download" data-icon-size="16"></span> Export CSV
+            </button>
+            <button type="button" onclick="window.print()" class="btn btn-primary" data-module="reports" data-action="print">
+              <span data-icon="printer" data-icon-size="16"></span> Print Report
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-toolbar no-print">
+          <div class="flex items-center gap-2">
+            <span data-icon="calendar" data-icon-size="18" style="color: var(--color-primary);"></span>
+            <strong class="text-sm">Report Range:</strong>
+          </div>
+          <div id="report-timeframe-controls" class="flex items-center gap-3" style="flex-wrap: wrap;"></div>
+        </div>
+
+        <section id="rep-kpi-grid" class="grid grid-4 mb-6"></section>
+
+        <section class="grid grid-2 mb-6">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title" id="rep-chart-1-title">Trend Analytics</h2>
+            </div>
+            <div class="card-body">
+              <div class="chart-box"><canvas id="rep-chart-1"></canvas></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title" id="rep-chart-2-title">Floor-Wise Bed Occupancy</h2>
+            </div>
+            <div class="card-body">
+              <div class="chart-box"><canvas id="rep-chart-2"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title" id="rep-table-title">Filtered Report Table</h2>
+            <span id="rep-count-badge" class="badge badge-primary">0 entries</span>
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead id="rep-table-head"></thead>
+                <tbody id="rep-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { buildTimeSeries, createOrUpdateChart, filterByDateRange, getRangeBounds, renderTimeframeControls } from "/assets/js/core/charts.js";
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons, icon } from "/assets/js/core/icons.js";
+    import { store } from "/assets/js/core/store.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    const charts = {};
+    let latestExportRows = [];
+    let latestHeaders = [];
+
+    function updateReport({ period, start, end }) {
+      const db = hmsData.getAll();
+      const bounds = getRangeBounds(period, start, end);
+      const canSeeFinance = store.hasPermission("billing", "view");
+      const series = buildTimeSeries(period, db, bounds.start, bounds.end);
+
+      const kpiGrid = document.getElementById("rep-kpi-grid");
+      const thead = document.getElementById("rep-table-head");
+      const tbody = document.getElementById("rep-table-body");
+
+      if (canSeeFinance) {
+        document.getElementById("reports-heading").textContent = "Financial & Operational Reports";
+        document.getElementById("rep-chart-1-title").textContent = "Revenue Collection Trend (PKR)";
+        document.getElementById("rep-table-title").textContent = "Filtered Financial Ledger";
+
+        const rows = filterByDateRange(db.invoices, "date", bounds.start, bounds.end);
+        const billed = rows.reduce((s, r) => s + Number(r.total || 0), 0);
+        const paid = rows.reduce((s, r) => s + Number(r.paid || 0), 0);
+        const due = Math.max(0, billed - paid);
+
+        kpiGrid.innerHTML = `
+          <div class="kpi-card"><div><div class="kpi-label">Gross Billed</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHTML(formatPKR(billed))}</div></div><div class="kpi-icon">${icon("billing", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Collected (PKR)</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHTML(formatPKR(paid))}</div></div><div class="kpi-icon">${icon("check", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Receivable / Due</div><div class="kpi-value" style="font-size:1.25rem;">${escapeHTML(formatPKR(due))}</div></div><div class="kpi-icon">${icon("clock", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Diagnostics Orders</div><div class="kpi-value">${db.labOrders.length + db.radiologyOrders.length}</div></div><div class="kpi-icon">${icon("laboratory", 22)}</div></div>
+        `;
+
+        document.getElementById("rep-count-badge").textContent = `${rows.length} invoice(s)`;
+        thead.innerHTML = `<tr><th>Invoice No</th><th>Date</th><th>MRN</th><th>Patient</th><th>Department</th><th>Total (PKR)</th><th>Paid (PKR)</th><th>Status</th></tr>`;
+        tbody.innerHTML = rows.length
+          ? rows.map((r) => `
+            <tr>
+              <td class="text-mono">${escapeHTML(r.invoiceNo)}</td>
+              <td>${escapeHTML(formatDateDDMMYYYY(r.date))}</td>
+              <td class="text-mono">${escapeHTML(r.mrn)}</td>
+              <td>${escapeHTML(r.patientName)}</td>
+              <td><span class="badge badge-info">${escapeHTML(r.department)}</span></td>
+              <td>${escapeHTML(formatPKR(r.total))}</td>
+              <td>${escapeHTML(formatPKR(r.paid))}</td>
+              <td><span class="badge ${r.status === "Paid" ? "badge-success" : "badge-warning"}">${escapeHTML(r.status)}</span></td>
+            </tr>`).join("")
+          : `<tr><td colspan="8"><div class="empty-state">No invoices found in the selected period.</div></td></tr>`;
+
+        latestHeaders = ["InvoiceNo", "Date", "MRN", "Patient", "Department", "TotalPKR", "PaidPKR", "Status"];
+        latestExportRows = rows.map((r) => [r.invoiceNo, formatDateDDMMYYYY(r.date), r.mrn, `"${r.patientName}"`, r.department, r.total, r.paid, r.status]);
+
+        createOrUpdateChart(charts, "c1", "rep-chart-1", {
+          type: "bar",
+          data: { labels: series.labels, datasets: [{ label: "PKR Revenue", data: series.revenue, backgroundColor: "#0d7377", borderRadius: 6 }] },
+          options: { responsive: true, maintainAspectRatio: false },
+        });
+      } else {
+        // Clinical / Non-financial role report view (e.g., Doctor, Pharmacist, HR)
+        document.getElementById("reports-heading").textContent = "Clinical & Occupancy Reports";
+        document.getElementById("rep-chart-1-title").textContent = "Patient Visits Trend";
+        document.getElementById("rep-table-title").textContent = "OPD & Clinical Activity Log";
+
+        const opdRows = filterByDateRange(db.opdQueue, "date", bounds.start, bounds.end);
+        const occupiedBeds = db.beds.filter((b) => b.status === "occupied").length;
+
+        kpiGrid.innerHTML = `
+          <div class="kpi-card"><div><div class="kpi-label">OPD Visits</div><div class="kpi-value">${opdRows.length}</div></div><div class="kpi-icon">${icon("opd", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Occupied Beds</div><div class="kpi-value">${occupiedBeds} / ${db.beds.length}</div></div><div class="kpi-icon">${icon("ipd", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Lab Tests</div><div class="kpi-value">${db.labOrders.length}</div></div><div class="kpi-icon">${icon("laboratory", 22)}</div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Radiology Scans</div><div class="kpi-value">${db.radiologyOrders.length}</div></div><div class="kpi-icon">${icon("radiology", 22)}</div></div>
+        `;
+
+        document.getElementById("rep-count-badge").textContent = `${opdRows.length} visit(s)`;
+        thead.innerHTML = `<tr><th>Token</th><th>Date</th><th>MRN</th><th>Patient</th><th>Doctor</th><th>Diagnosis</th><th>Status</th></tr>`;
+        tbody.innerHTML = opdRows.length
+          ? opdRows.map((q) => `
+            <tr>
+              <td class="text-mono">${escapeHTML(q.token)}</td>
+              <td>${escapeHTML(formatDateDDMMYYYY(q.date))}</td>
+              <td class="text-mono">${escapeHTML(q.mrn)}</td>
+              <td>${escapeHTML(q.patientName)}</td>
+              <td>${escapeHTML(q.doctor)}</td>
+              <td>${escapeHTML(q.diagnosis || "Pending")}</td>
+              <td><span class="badge badge-info">${escapeHTML(q.status)}</span></td>
+            </tr>`).join("")
+          : `<tr><td colspan="7"><div class="empty-state">No clinical visits found in the selected period.</div></td></tr>`;
+
+        latestHeaders = ["Token", "Date", "MRN", "Patient", "Doctor", "Diagnosis", "Status"];
+        latestExportRows = opdRows.map((q) => [q.token, formatDateDDMMYYYY(q.date), q.mrn, `"${q.patientName}"`, `"${q.doctor}"`, `"${q.diagnosis || ""}"`, q.status]);
+
+        createOrUpdateChart(charts, "c1", "rep-chart-1", {
+          type: "line",
+          data: { labels: series.labels, datasets: [{ label: "Patient Visits", data: series.visits, borderColor: "#0d7377", fill: true, backgroundColor: "rgba(13,115,119,0.14)", tension: 0.35 }] },
+          options: { responsive: true, maintainAspectRatio: false },
+        });
+      }
+
+      const floors = ["Floor 1", "Floor 2", "Floor 3"];
+      createOrUpdateChart(charts, "c2", "rep-chart-2", {
+        type: "bar",
+        data: {
+          labels: floors,
+          datasets: [
+            { label: "Occupied Beds", data: floors.map((f) => db.beds.filter((b) => b.floor === f && b.status === "occupied").length), backgroundColor: "#0f2942", borderRadius: 4 },
+            { label: "Available Beds", data: floors.map((f) => db.beds.filter((b) => b.floor === f && b.status === "available").length), backgroundColor: "#15803d", borderRadius: 4 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "reports", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderTimeframeControls("report-timeframe-controls", updateReport);
+      updateReport({ period: "week" });
+
+      document.getElementById("export-csv-btn").addEventListener("click", () => {
+        const csvLines = [latestHeaders.join(","), ...latestExportRows.map((r) => r.join(","))];
+        const blob = new Blob([csvLines.join("\n")], { type: "text/csv" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `SMH_Report_${formatDateDDMMYYYY(new Date())}.csv`;
+        a.click();
+        toast.success("CSV report exported.");
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

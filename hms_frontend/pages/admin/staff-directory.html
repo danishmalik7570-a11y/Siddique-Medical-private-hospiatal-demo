@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Staff Directory &amp; Profiles | Super Admin — Siddique Medical Hospital</title>
+  <link rel="stylesheet" href="/assets/css/variables.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/layout.css" />
+  <link rel="stylesheet" href="/assets/css/components.css" />
+  <link rel="stylesheet" href="/assets/css/print.css" />
+  <style>
+    .staff-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: var(--space-4);
+    }
+    .staff-profile-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--space-3);
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+    .staff-profile-card:hover {
+      border-color: var(--color-primary);
+      box-shadow: var(--shadow-md);
+    }
+    .staff-avatar {
+      width: 52px;
+      height: 52px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, var(--color-navy), var(--color-primary));
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 1.05rem;
+      flex-shrink: 0;
+      object-fit: cover;
+    }
+    #idcard-print-sheet {
+      display: none;
+    }
+    @media print {
+      body.print-idcard-only .app-shell,
+      body.print-idcard-only .modal-backdrop {
+        display: none !important;
+      }
+      body.print-idcard-only #idcard-print-sheet {
+        display: block !important;
+        padding: 8mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="main-wrapper">
+      <div id="topbar-mount"></div>
+      <main class="page-content">
+        <div class="breadcrumb-bar">
+          <div>
+            <div class="breadcrumb"><span>Home</span><span>/</span><span>Super Admin</span><span>/</span><span>Staff Directory</span></div>
+            <h1>Staff Directory, Profiles &amp; Auto ID Cards</h1>
+          </div>
+          <div class="flex gap-2" style="flex-wrap: wrap;">
+            <button type="button" id="apply-leave-btn" class="btn btn-secondary" data-module="admin" data-action="edit">+ Record Leave</button>
+            <button type="button" id="add-staff-btn" class="btn btn-primary" data-module="admin" data-action="create">
+              <span data-icon="plus" data-icon-size="16"></span> Add Staff &amp; Generate ID Card
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Summary -->
+        <section class="grid grid-4 mb-5">
+          <div class="kpi-card">
+            <div><div class="kpi-label">Total Staff</div><div id="sd-total" class="kpi-value">0</div></div>
+            <div class="kpi-icon" data-icon="hr" data-icon-size="22"></div>
+          </div>
+          <div class="kpi-card">
+            <div><div class="kpi-label">Active ID Cards</div><div id="sd-active" class="kpi-value text-success">0</div></div>
+            <div class="kpi-icon" data-icon="idcards" data-icon-size="22"></div>
+          </div>
+          <div class="kpi-card">
+            <div><div class="kpi-label">Pending Leaves</div><div id="sd-pending-leaves" class="kpi-value text-warning">0</div></div>
+            <div class="kpi-icon" data-icon="clock" data-icon-size="22"></div>
+          </div>
+          <div class="kpi-card">
+            <div><div class="kpi-label">Monthly Payroll</div><div id="sd-payroll" class="kpi-value" style="font-size: 1.25rem;">PKR 0</div></div>
+            <div class="kpi-icon" data-icon="billing" data-icon-size="22"></div>
+          </div>
+        </section>
+
+        <!-- Search & View Mode Toolbar -->
+        <div class="filter-toolbar">
+          <div class="flex items-center gap-3" style="flex-wrap: wrap; flex: 1;">
+            <input type="search" id="sd-search" class="form-control" style="max-width: 280px;" placeholder="Search name, Staff ID, dept, CNIC..." />
+            <select id="sd-dept-filter" class="form-control" style="width: auto;">
+              <option value="">All Departments</option>
+            </select>
+          </div>
+          <div class="segmented-group">
+            <button type="button" class="segmented-btn active" data-view="cards">Profile Cards</button>
+            <button type="button" class="segmented-btn" data-view="table">Directory Table</button>
+          </div>
+        </div>
+
+        <!-- View 1: Profile Cards -->
+        <section id="sd-cards-view" class="staff-cards-grid mb-6"></section>
+
+        <!-- View 2: Directory Table -->
+        <section id="sd-table-view" class="card hidden mb-6">
+          <div class="card-header"><h2 class="card-title">All Staff Records</h2></div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Staff ID</th>
+                    <th>Name &amp; Designation</th>
+                    <th>Department &amp; Shift</th>
+                    <th>Joining Date</th>
+                    <th>Phone / CNIC</th>
+                    <th>Salary (PKR)</th>
+                    <th>ID Card Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sd-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Leave Requests & Approvals -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Staff Leave Requests &amp; Super Admin Approvals</h2>
+            <span class="badge badge-info">Synced with HR</span>
+          </div>
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>Department</th>
+                    <th>Leave Type</th>
+                    <th>From &rarr; To</th>
+                    <th>Days</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="sd-leaves-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Dedicated Print Target for Front & Back CR80 ID Card -->
+  <div id="idcard-print-sheet"></div>
+
+  <script type="module">
+    import { hmsData } from "/assets/js/core/hms-data.js";
+    import { hydrateIcons } from "/assets/js/core/icons.js";
+    import { renderIdCardFrontBackHTML } from "/assets/js/core/idcard-render.js";
+    import { confirmAction, openModal } from "/assets/js/core/modal.js";
+    import { toast } from "/assets/js/core/toast.js";
+    import { escapeHTML, formatDateDDMMYYYY, formatPKR } from "/assets/js/core/utils.js";
+    import { initShell } from "/assets/js/main.js";
+
+    let viewMode = "cards";
+
+    function printStaffIdCard(staff) {
+      const sheet = document.getElementById("idcard-print-sheet");
+      sheet.innerHTML = renderIdCardFrontBackHTML(staff);
+      document.body.classList.add("print-idcard-only");
+      window.print();
+      document.body.classList.remove("print-idcard-only");
+    }
+
+    function openIdCardModal(staffId) {
+      const db = hmsData.getAll();
+      const s = db.staff.find((x) => x.id === staffId || x.staffId === staffId);
+      if (!s) return;
+
+      openModal({
+        title: `Staff ID Card (Front & Back) — ${s.name}`,
+        bodyHTML: `
+          <div class="mb-4">${renderIdCardFrontBackHTML(s)}</div>
+          <div class="text-xs text-muted">
+            QR Token: <strong class="text-mono">${escapeHTML(s.qrToken)}</strong> &bull;
+            Status: <strong>${escapeHTML(s.cardStatus || "Active")}</strong>
+          </div>
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" id="modal-rotate-qr">Reissue &amp; Rotate QR</button>
+          <button type="button" class="btn btn-primary" id="modal-print-id">Print Front &amp; Back</button>
+          <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
+        `,
+        onMount(backdrop, close) {
+          backdrop.style.setProperty("--modal-max-width", "760px");
+          const dlg = backdrop.querySelector(".modal-dialog");
+          if (dlg) dlg.style.maxWidth = "740px";
+
+          backdrop.querySelector("#modal-rotate-qr").addEventListener("click", () => {
+            const cur = hmsData.getAll();
+            const target = cur.staff.find((x) => x.id === s.id);
+            target.qrToken = `SMH-QR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
+            target.cardStatus = "Reissued";
+            hmsData.saveAll(cur);
+            toast.success(`ID card reissued & QR token rotated for ${target.name}.`);
+            close();
+            renderDirectory();
+            openIdCardModal(target.id);
+          });
+
+          backdrop.querySelector("#modal-print-id").addEventListener("click", () => {
+            printStaffIdCard(s);
+          });
+        },
+      });
+    }
+
+    function renderDirectory() {
+      const db = hmsData.getAll();
+      const leaves = db.leaveRequests || [];
+      const pendingLeaves = leaves.filter((l) => l.status === "Pending");
+      const totalPayroll = db.staff.reduce((sum, s) => sum + Number(s.salary || 0), 0);
+
+      document.getElementById("sd-total").textContent = String(db.staff.length);
+      document.getElementById("sd-active").textContent = String(db.staff.filter((s) => s.status === "Active").length);
+      document.getElementById("sd-pending-leaves").textContent = String(pendingLeaves.length);
+      document.getElementById("sd-payroll").textContent = formatPKR(totalPayroll);
+
+      const deptSel = document.getElementById("sd-dept-filter");
+      const curDept = deptSel.value;
+      const depts = [...new Set(db.staff.map((s) => s.department).filter(Boolean))];
+      deptSel.innerHTML = `<option value="">All Departments</option>` +
+        depts.map((d) => `<option value="${escapeHTML(d)}" ${d === curDept ? "selected" : ""}>${escapeHTML(d)}</option>`).join("");
+
+      const q = (document.getElementById("sd-search").value || "").trim().toLowerCase();
+      const list = db.staff.filter((s) => {
+        if (curDept && s.department !== curDept) return false;
+        if (!q) return true;
+        return [s.staffId, s.name, s.designation, s.department, s.cnic, s.phone].some((v) =>
+          String(v || "").toLowerCase().includes(q)
+        );
+      });
+
+      const cardsHost = document.getElementById("sd-cards-view");
+      cardsHost.innerHTML = list.length
+        ? list.map((s) => {
+            const initials = s.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+            const avatar = s.photo
+              ? `<img src="${escapeHTML(s.photo)}" alt="${escapeHTML(s.name)}" class="staff-avatar" />`
+              : `<div class="staff-avatar">${escapeHTML(initials)}</div>`;
+            return `
+              <div class="staff-profile-card">
+                <div>
+                  <div class="flex items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-3">
+                      ${avatar}
+                      <div>
+                        <div class="fw-600" style="color: var(--color-navy);">${escapeHTML(s.name)}</div>
+                        <div class="text-xs text-muted">${escapeHTML(s.designation)}</div>
+                        <div class="text-xs text-mono" style="color: var(--color-primary);">${escapeHTML(s.staffId)}</div>
+                      </div>
+                    </div>
+                    <span class="badge ${s.status === "Active" ? "badge-success" : "badge-warning"}">${escapeHTML(s.status)}</span>
+                  </div>
+
+                  <div class="form-grid-2 text-xs mb-3" style="gap: 0.45rem;">
+                    <div><strong>Dept:</strong> ${escapeHTML(s.department)}</div>
+                    <div><strong>Blood:</strong> <span class="text-danger fw-600">${escapeHTML(s.bloodGroup || "O+")}</span></div>
+                    <div><strong>Joined:</strong> ${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</div>
+                    <div><strong>Salary:</strong> ${escapeHTML(formatPKR(s.salary))}</div>
+                    <div><strong>Phone:</strong> ${escapeHTML(s.phone || "—")}</div>
+                    <div><strong>CNIC:</strong> <span class="text-mono">${escapeHTML(s.cnic || "—")}</span></div>
+                  </div>
+
+                  <div class="text-xs text-muted mb-2"><strong>Shift:</strong> ${escapeHTML(s.shift)}</div>
+                  <div class="flex gap-2" style="flex-wrap: wrap;">
+                    <span class="badge badge-info">Annual: ${s.annualLeaves ?? 14}</span>
+                    <span class="badge badge-neutral">Casual: ${s.casualLeaves ?? 8}</span>
+                    <span class="badge badge-neutral">Sick: ${s.sickLeaves ?? 10}</span>
+                  </div>
+                </div>
+
+                <div class="flex gap-2" style="border-top: 1px solid var(--color-border); padding-top: var(--space-3); flex-wrap: wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-profile="${escapeHTML(s.id)}">Full Profile</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-idcard="${escapeHTML(s.id)}">ID Card (F/B)</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-edit="${escapeHTML(s.id)}">Edit</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-del="${escapeHTML(s.id)}" data-name="${escapeHTML(s.name)}">&times;</button>
+                </div>
+              </div>`;
+          }).join("")
+        : `<div class="empty-state">No staff profiles match your search.</div>`;
+
+      document.getElementById("sd-tbody").innerHTML = list.length
+        ? list.map((s) => `
+          <tr>
+            <td class="text-mono fw-600">${escapeHTML(s.staffId)}</td>
+            <td><div class="fw-600">${escapeHTML(s.name)}</div><div class="text-xs text-muted">${escapeHTML(s.designation)}</div></td>
+            <td class="text-xs"><div>${escapeHTML(s.department)}</div><div class="text-muted">${escapeHTML(s.shift)}</div></td>
+            <td>${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</td>
+            <td class="text-xs"><div>${escapeHTML(s.phone || "—")}</div><div class="text-mono text-muted">${escapeHTML(s.cnic || "—")}</div></td>
+            <td class="fw-600">${escapeHTML(formatPKR(s.salary))}</td>
+            <td><span class="badge badge-info">${escapeHTML(s.cardStatus || "Active")}</span></td>
+            <td>
+              <div class="flex gap-2">
+                <button type="button" class="btn btn-primary btn-sm" data-profile="${escapeHTML(s.id)}">Profile</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-idcard="${escapeHTML(s.id)}">ID Card</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-edit="${escapeHTML(s.id)}">Edit</button>
+              </div>
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="8"><div class="empty-state">No staff found.</div></td></tr>`;
+
+      document.getElementById("sd-leaves-tbody").innerHTML = leaves.length
+        ? leaves.map((l) => `
+          <tr>
+            <td><div class="fw-600">${escapeHTML(l.staffName)}</div><div class="text-xs text-mono text-muted">${escapeHTML(l.staffId)}</div></td>
+            <td>${escapeHTML(l.department)}</td>
+            <td><span class="badge badge-info">${escapeHTML(l.leaveType)}</span></td>
+            <td class="text-xs">${escapeHTML(formatDateDDMMYYYY(l.fromDate))} &rarr; ${escapeHTML(formatDateDDMMYYYY(l.toDate))}</td>
+            <td class="fw-600">${l.days}</td>
+            <td class="text-sm">${escapeHTML(l.reason)}</td>
+            <td><span class="badge ${l.status === "Approved" ? "badge-success" : l.status === "Rejected" ? "badge-danger" : "badge-warning"}">${escapeHTML(l.status)}</span></td>
+            <td>
+              ${l.status === "Pending" ? `
+                <div class="flex gap-2">
+                  <button type="button" class="btn btn-primary btn-sm" data-leave-action="Approved" data-leave-id="${escapeHTML(l.id)}">Approve</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-leave-action="Rejected" data-leave-id="${escapeHTML(l.id)}">Reject</button>
+                </div>` : "—"}
+            </td>
+          </tr>`).join("")
+        : `<tr><td colspan="8"><div class="empty-state">No leave requests.</div></td></tr>`;
+    }
+
+    function openProfileModal(staffId) {
+      const db = hmsData.getAll();
+      const s = db.staff.find((x) => x.id === staffId || x.staffId === staffId);
+      if (!s) return;
+      const leaves = (db.leaveRequests || []).filter((l) => l.staffId === s.staffId);
+      const attendance = db.attendanceLogs.filter((a) => a.staffId === s.staffId);
+      const initials = s.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+      const avatar = s.photo
+        ? `<img src="${escapeHTML(s.photo)}" alt="${escapeHTML(s.name)}" class="staff-avatar" style="width:64px; height:64px;" />`
+        : `<div class="staff-avatar" style="width:64px; height:64px; font-size:1.25rem;">${escapeHTML(initials)}</div>`;
+
+      openModal({
+        title: `Staff Full Profile & ID Card — ${s.name}`,
+        bodyHTML: `
+          <div class="flex items-center gap-4 mb-4">
+            ${avatar}
+            <div>
+              <h3 style="margin:0;">${escapeHTML(s.name)}</h3>
+              <div class="text-sm text-muted">${escapeHTML(s.designation)} &bull; ${escapeHTML(s.department)}</div>
+              <div class="flex gap-2 mt-1">
+                <span class="badge badge-primary text-mono">${escapeHTML(s.staffId)}</span>
+                <span class="badge ${s.status === "Active" ? "badge-success" : "badge-warning"}">${escapeHTML(s.status)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section-title">Employment, Identity &amp; Payroll</div>
+          <div class="form-grid-2 text-sm mb-3">
+            <div><strong>Joining Date:</strong> ${escapeHTML(formatDateDDMMYYYY(s.joiningDate || "2024-01-01"))}</div>
+            <div><strong>Shift:</strong> ${escapeHTML(s.shift)}</div>
+            <div><strong>CNIC:</strong> <span class="text-mono">${escapeHTML(s.cnic || "—")}</span></div>
+            <div><strong>Phone:</strong> ${escapeHTML(s.phone || "—")}</div>
+            <div><strong>Emergency Contact:</strong> ${escapeHTML(s.emergencyContact || "—")}</div>
+            <div><strong>Blood Group:</strong> <span class="text-danger fw-600">${escapeHTML(s.bloodGroup || "O+")}</span></div>
+            <div><strong>Monthly Salary:</strong> <strong>${escapeHTML(formatPKR(s.salary))}</strong></div>
+            <div><strong>QR ID Token:</strong> <span class="text-mono">${escapeHTML(s.qrToken)}</span></div>
+          </div>
+
+          <div class="form-section-title">CR80 Official ID Card (Front &amp; Back)</div>
+          <div class="mb-4">${renderIdCardFrontBackHTML(s)}</div>
+
+          <div class="form-section-title">Leave Balances &amp; History (${leaves.length})</div>
+          <div class="flex gap-2 mb-3">
+            <span class="badge badge-info">Annual Left: ${s.annualLeaves ?? 14}</span>
+            <span class="badge badge-neutral">Casual Left: ${s.casualLeaves ?? 8}</span>
+            <span class="badge badge-neutral">Sick Left: ${s.sickLeaves ?? 10}</span>
+          </div>
+          ${leaves.map((l) => `<div class="text-sm mb-2">${escapeHTML(l.leaveType)}: ${escapeHTML(formatDateDDMMYYYY(l.fromDate))} (${l.days}d) &mdash; <strong>${escapeHTML(l.status)}</strong> (${escapeHTML(l.reason)})</div>`).join("") || `<div class="text-xs text-muted mb-3">No leave history.</div>`}
+
+          <div class="form-section-title">Recent QR Attendance (${attendance.length})</div>
+          ${attendance.map((a) => `<div class="text-sm mb-1">${escapeHTML(formatDateDDMMYYYY(a.date))} at ${escapeHTML(a.time)} &mdash; <strong>${escapeHTML(a.type)}</strong> (${escapeHTML(a.status)})</div>`).join("") || `<div class="text-xs text-muted">No attendance scans today.</div>`}
+        `,
+        footerHTML: `
+          <button type="button" class="btn btn-secondary" id="modal-print-profile-id">Print ID Card (F/B)</button>
+          <button type="button" class="btn btn-primary" id="modal-edit-staff">Edit Profile</button>
+          <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
+        `,
+        onMount(backdrop, close) {
+          const dlg = backdrop.querySelector(".modal-dialog");
+          if (dlg) dlg.style.maxWidth = "760px";
+
+          backdrop.querySelector("#modal-print-profile-id").addEventListener("click", () => {
+            printStaffIdCard(s);
+          });
+          backdrop.querySelector("#modal-edit-staff").addEventListener("click", () => {
+            close();
+            openStaffModal(s);
+          });
+        },
+      });
+    }
+
+    function openStaffModal(existing = null) {
+      let uploadedPhoto = existing?.photo || "";
+      openModal({
+        title: existing ? `Edit Staff: ${existing.name}` : "Add Staff Member & Auto-Generate ID Card",
+        bodyHTML: `
+          <form id="sd-staff-form">
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Full Name *</label><input type="text" name="name" class="form-control" value="${escapeHTML(existing?.name || "")}" required /></div>
+              <div class="form-group"><label class="form-label">Designation *</label><input type="text" name="designation" class="form-control" value="${escapeHTML(existing?.designation || "")}" required /></div>
+              <div class="form-group"><label class="form-label">Department</label><input type="text" name="department" class="form-control" value="${escapeHTML(existing?.department || "Medicine")}" /></div>
+              <div class="form-group"><label class="form-label">Shift</label><select name="shift" class="form-control">${["Morning (08:00-16:00)", "Evening (14:00-22:00)", "Night (20:00-08:00)"].map((sh) => `<option ${existing?.shift === sh ? "selected" : ""}>${sh}</option>`).join("")}</select></div>
+              <div class="form-group"><label class="form-label">Joining Date</label><input type="date" name="joiningDate" class="form-control" value="${escapeHTML(existing?.joiningDate || new Date().toISOString().slice(0, 10))}" /></div>
+              <div class="form-group"><label class="form-label">Monthly Salary (PKR)</label><input type="number" name="salary" class="form-control" value="${existing?.salary || 65000}" required /></div>
+              <div class="form-group"><label class="form-label">CNIC</label><input type="text" name="cnic" class="form-control" value="${escapeHTML(existing?.cnic || "")}" placeholder="35202-0000000-1" /></div>
+              <div class="form-group"><label class="form-label">Phone</label><input type="text" name="phone" class="form-control" value="${escapeHTML(existing?.phone || "")}" placeholder="0300-0000000" /></div>
+              <div class="form-group"><label class="form-label">Emergency Contact</label><input type="text" name="emergencyContact" class="form-control" value="${escapeHTML(existing?.emergencyContact || "")}" /></div>
+              <div class="form-group"><label class="form-label">Blood Group</label><select name="bloodGroup" class="form-control">${["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => `<option ${existing?.bloodGroup === bg ? "selected" : ""}>${bg}</option>`).join("")}</select></div>
+              <div class="form-group"><label class="form-label">Status</label><select name="status" class="form-control">${["Active", "On Leave", "Inactive"].map((st) => `<option ${existing?.status === st ? "selected" : ""}>${st}</option>`).join("")}</select></div>
+              <div class="form-group"><label class="form-label">Staff Photo (for ID Card)</label><input type="file" id="staff-photo-input" accept="image/*" class="form-control" /></div>
+            </div>
+            <div class="alert alert-info text-xs">
+              Saving automatically generates Staff ID, signed QR attendance token, and Front/Back CR80 ID Card.
+            </div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="sd-staff-form" class="btn btn-primary">${existing ? "Save Changes" : "Save & Generate ID Card"}</button>`,
+        onMount(backdrop, close) {
+          const fileInput = backdrop.querySelector("#staff-photo-input");
+          fileInput.addEventListener("change", () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              uploadedPhoto = String(reader.result || "");
+            };
+            reader.readAsDataURL(file);
+          });
+
+          backdrop.querySelector("#sd-staff-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const payload = {
+              name: fd.get("name").trim(),
+              designation: fd.get("designation").trim(),
+              department: fd.get("department").trim(),
+              shift: fd.get("shift"),
+              joiningDate: fd.get("joiningDate"),
+              salary: Number(fd.get("salary")),
+              cnic: fd.get("cnic").trim(),
+              phone: fd.get("phone").trim(),
+              emergencyContact: fd.get("emergencyContact").trim(),
+              bloodGroup: fd.get("bloodGroup"),
+              status: fd.get("status"),
+              photo: uploadedPhoto,
+            };
+
+            let targetId = null;
+            if (existing) {
+              const idx = cur.staff.findIndex((x) => x.id === existing.id);
+              cur.staff[idx] = { ...cur.staff[idx], ...payload };
+              targetId = cur.staff[idx].id;
+              toast.success("Staff profile & ID card updated.");
+            } else {
+              cur.sequences.staff += 1;
+              const newStaff = {
+                id: `st-${Date.now()}`,
+                staffId: `SMH-STF-2026-${String(cur.sequences.staff).padStart(4, "0")}`,
+                annualLeaves: 14,
+                casualLeaves: 10,
+                sickLeaves: 10,
+                cardStatus: "Active",
+                validUntil: "2027-12-31",
+                qrToken: `SMH-QR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`,
+                ...payload,
+              };
+              cur.staff.unshift(newStaff);
+              targetId = newStaff.id;
+              toast.success(`Staff ${newStaff.staffId} added & Front/Back ID card generated!`);
+            }
+            hmsData.saveAll(cur);
+            close();
+            renderDirectory();
+            if (!existing && targetId) {
+              openIdCardModal(targetId);
+            }
+          });
+        },
+      });
+    }
+
+    function openLeaveModal() {
+      const db = hmsData.getAll();
+      openModal({
+        title: "Record Staff Leave Request",
+        bodyHTML: `
+          <form id="sd-leave-form">
+            <div class="form-group">
+              <label class="form-label">Staff Member</label>
+              <select name="staffId" class="form-control">
+                ${db.staff.map((s) => `<option value="${escapeHTML(s.staffId)}">${escapeHTML(s.name)} (${escapeHTML(s.department)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-group"><label class="form-label">Leave Type</label><select name="leaveType" class="form-control"><option>Casual Leave</option><option>Annual Leave</option><option>Sick Leave</option></select></div>
+              <div class="form-group"><label class="form-label">From</label><input type="date" name="fromDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+              <div class="form-group"><label class="form-label">To</label><input type="date" name="toDate" class="form-control" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+            </div>
+            <div class="form-group"><label class="form-label">Reason *</label><input type="text" name="reason" class="form-control" required /></div>
+          </form>
+        `,
+        footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button><button type="submit" form="sd-leave-form" class="btn btn-primary">Submit</button>`,
+        onMount(backdrop, close) {
+          backdrop.querySelector("#sd-leave-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const cur = hmsData.getAll();
+            const st = cur.staff.find((s) => s.staffId === fd.get("staffId"));
+            const days = Math.max(1, Math.round((new Date(fd.get("toDate")) - new Date(fd.get("fromDate"))) / 86400000) + 1);
+            cur.leaveRequests = cur.leaveRequests || [];
+            cur.leaveRequests.unshift({
+              id: `lv-${Date.now()}`,
+              staffId: st.staffId,
+              staffName: st.name,
+              department: st.department,
+              leaveType: fd.get("leaveType"),
+              fromDate: fd.get("fromDate"),
+              toDate: fd.get("toDate"),
+              days,
+              reason: fd.get("reason").trim(),
+              status: "Pending",
+            });
+            hmsData.saveAll(cur);
+            toast.success("Leave request recorded.");
+            close();
+            renderDirectory();
+          });
+        },
+      });
+    }
+
+    async function bootstrap() {
+      const user = await initShell({ requiredModule: "admin", requiredAction: "view" });
+      if (!user) return;
+      hydrateIcons(document);
+      renderDirectory();
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("staff")) {
+        openProfileModal(params.get("staff"));
+      }
+
+      document.getElementById("sd-search").addEventListener("input", renderDirectory);
+      document.getElementById("sd-dept-filter").addEventListener("change", renderDirectory);
+      document.getElementById("add-staff-btn").addEventListener("click", () => openStaffModal());
+      document.getElementById("apply-leave-btn").addEventListener("click", openLeaveModal);
+
+      document.querySelectorAll("[data-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-view]").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          viewMode = btn.dataset.view;
+          document.getElementById("sd-cards-view").classList.toggle("hidden", viewMode !== "cards");
+          document.getElementById("sd-table-view").classList.toggle("hidden", viewMode !== "table");
+        });
+      });
+
+      const handleStaffClick = async (e) => {
+        const prof = e.target.closest("[data-profile]");
+        const idcard = e.target.closest("[data-idcard]");
+        const edit = e.target.closest("[data-edit]");
+        const del = e.target.closest("[data-del]");
+        if (prof) openProfileModal(prof.dataset.profile);
+        if (idcard) openIdCardModal(idcard.dataset.idcard);
+        if (edit) {
+          const s = hmsData.getAll().staff.find((x) => x.id === edit.dataset.edit);
+          if (s) openStaffModal(s);
+        }
+        if (del) {
+          const ok = await confirmAction({ title: "Remove Staff Member", message: `Delete '${del.dataset.name}' from directory?` });
+          if (ok) {
+            const cur = hmsData.getAll();
+            cur.staff = cur.staff.filter((x) => x.id !== del.dataset.del);
+            hmsData.saveAll(cur);
+            toast.success("Staff removed.");
+            renderDirectory();
+          }
+        }
+      };
+
+      document.getElementById("sd-cards-view").addEventListener("click", handleStaffClick);
+      document.getElementById("sd-tbody").addEventListener("click", handleStaffClick);
+
+      document.getElementById("sd-leaves-tbody").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-leave-action]");
+        if (!btn) return;
+        const cur = hmsData.getAll();
+        const lv = (cur.leaveRequests || []).find((x) => x.id === btn.dataset.leaveId);
+        if (!lv) return;
+        lv.status = btn.dataset.leaveAction;
+        if (lv.status === "Approved") {
+          const st = cur.staff.find((s) => s.staffId === lv.staffId);
+          if (st) {
+            if (lv.leaveType === "Annual Leave") st.annualLeaves = Math.max(0, (st.annualLeaves ?? 14) - lv.days);
+            else if (lv.leaveType === "Sick Leave") st.sickLeaves = Math.max(0, (st.sickLeaves ?? 10) - lv.days);
+            else st.casualLeaves = Math.max(0, (st.casualLeaves ?? 8) - lv.days);
+          }
+        }
+        hmsData.saveAll(cur);
+        toast.success(`Leave ${lv.status.toLowerCase()}.`);
+        renderDirectory();
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
