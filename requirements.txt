@@ -11,14 +11,14 @@ django-simple-history==3.8.0
 django-environ==0.12.0
 
 # Database & Optional Redis Cache
-psycopg[binary]>=3.2.4
+psycopg[binary]==3.3.9
 redis==5.2.1
 django-redis==5.4.0
 
 # Security & Media/QR
 argon2-cffi==23.1.0
 qrcode[pil]==8.0
-Pillow==11.1.0
+Pillow==12.1.1
 
 # Static files
 whitenoise==6.8.2
