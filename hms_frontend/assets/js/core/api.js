@@ -4,6 +4,7 @@
  */
 
 import { store } from "./store.js";
+import { toast } from "./toast.js";
 
 export class ApiError extends Error {
   constructor(message, { status = 0, errors = null, payload = null } = {}) {
@@ -54,6 +55,30 @@ async function refreshAccessToken() {
   return refreshPromise;
 }
 
+async function fetchWithColdStartRetry(url, options, retryColdStart = true) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timer);
+    if ([502, 503, 504].includes(response.status) && retryColdStart) {
+      toast.info("Server is waking up, retrying...");
+      await new Promise((r) => setTimeout(r, 1200));
+      return fetchWithColdStartRetry(url, options, false);
+    }
+    return response;
+  } catch (err) {
+    clearTimeout(timer);
+    if (retryColdStart) {
+      toast.info("Connection is slow (cold start), retrying...");
+      await new Promise((r) => setTimeout(r, 1200));
+      return fetchWithColdStartRetry(url, options, false);
+    }
+    toast.error("Unable to reach the server. Please try again in a moment.");
+    throw new ApiError("Network error or server timeout", { status: 0, payload: err });
+  }
+}
+
 async function request(method, path, { body = null, params = null, auth = true, retry = true } = {}) {
   const base = store.getApiBase();
   let url = path.startsWith("http") ? path : `${base}${path.startsWith("/") ? "" : "/"}${path}`;
@@ -78,7 +103,7 @@ async function request(method, path, { body = null, params = null, auth = true, 
     if (token) headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
+  const response = await fetchWithColdStartRetry(url, {
     method,
     headers,
     body: body ? (isFormData ? body : JSON.stringify(body)) : null,

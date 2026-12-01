@@ -441,7 +441,7 @@
               <div class="form-group"><label class="form-label">Emergency Contact</label><input type="text" name="emergencyContact" class="form-control" value="${escapeHTML(existing?.emergencyContact || "")}" /></div>
               <div class="form-group"><label class="form-label">Blood Group</label><select name="bloodGroup" class="form-control">${["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => `<option ${existing?.bloodGroup === bg ? "selected" : ""}>${bg}</option>`).join("")}</select></div>
               <div class="form-group"><label class="form-label">Status</label><select name="status" class="form-control">${["Active", "On Leave", "Inactive"].map((st) => `<option ${existing?.status === st ? "selected" : ""}>${st}</option>`).join("")}</select></div>
-              <div class="form-group"><label class="form-label">Staff Photo (for ID Card)</label><input type="file" id="staff-photo-input" accept="image/*" class="form-control" /></div>
+              <div class="form-group"><label class="form-label">Staff Photo (for ID Card)</label><input type="file" id="staff-photo-input" accept="image/*" class="form-control" /><small class="text-xs text-muted">Demo mode: photo is previewed in your browser only (not saved to server).</small></div>
             </div>
             <div class="alert alert-info text-xs">
               Saving automatically generates Staff ID, signed QR attendance token, and Front/Back CR80 ID Card.
@@ -454,9 +454,17 @@
           fileInput.addEventListener("change", () => {
             const file = fileInput.files?.[0];
             if (!file) return;
+            if (file.size > 2 * 1024 * 1024) {
+              toast.warning("Please choose an image under 2 MB for browser preview.");
+              fileInput.value = "";
+              return;
+            }
             const reader = new FileReader();
             reader.onload = () => {
               uploadedPhoto = String(reader.result || "");
+            };
+            reader.onerror = () => {
+              toast.error("Could not read image file in browser.");
             };
             reader.readAsDataURL(file);
           });

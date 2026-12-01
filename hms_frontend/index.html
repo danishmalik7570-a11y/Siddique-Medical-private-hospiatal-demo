@@ -155,8 +155,18 @@
   <script type="module">
     import { auth } from "/assets/js/core/auth.js";
     import { icon } from "/assets/js/core/icons.js";
-    import { store } from "/assets/js/core/store.js";
+    import { DEMO_MODE, store } from "/assets/js/core/store.js";
     import { escapeHTML } from "/assets/js/core/utils.js";
+
+    if (DEMO_MODE && !document.getElementById("demo-mode-banner")) {
+      const banner = document.createElement("div");
+      banner.id = "demo-mode-banner";
+      banner.className = "demo-banner no-print";
+      banner.style.cssText =
+        "background:#0f172a;color:#f8fafc;text-align:center;font-size:0.75rem;font-weight:600;padding:0.3rem 0.75rem;letter-spacing:0.02em;border-bottom:1px solid #1e293b;";
+      banner.textContent = "Demo version, sample data only";
+      document.body.prepend(banner);
+    }
 
     const DEFAULT_ROLE_LOGINS = [
       { role: "Super Admin", username: "superadmin", iconName: "admin" },
@@ -170,7 +180,6 @@
       { role: "Cashier/Accountant", username: "demo_cashier_accountant", iconName: "billing" },
       { role: "HR Officer", username: "demo_hr_officer", iconName: "hr" },
     ];
-    const DEFAULT_PASS = "Smh@Admin2026!";
 
     if (store.getAccessToken() && store.getUser()) {
       window.location.href = "/dashboard.html";
@@ -231,8 +240,13 @@
       if (!btn) return;
       const username = btn.dataset.quickUser;
       usernameInput.value = username;
-      passwordInput.value = DEFAULT_PASS;
-      performLogin(username, DEFAULT_PASS);
+      if (passwordInput.value) {
+        performLogin(username, passwordInput.value);
+      } else {
+        alertBox.textContent = `Selected ${username}. Enter the demo password above to sign in.`;
+        alertBox.classList.remove("hidden");
+        passwordInput.focus();
+      }
     });
 
     form.addEventListener("submit", async (e) => {

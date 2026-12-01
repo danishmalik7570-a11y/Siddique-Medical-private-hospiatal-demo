@@ -3,6 +3,8 @@
  * user profile, and UI preferences.
  */
 
+export const DEMO_MODE = true;
+
 const KEYS = {
   ACCESS: "smh_access_token",
   REFRESH: "smh_refresh_token",

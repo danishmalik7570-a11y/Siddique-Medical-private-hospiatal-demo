@@ -244,6 +244,15 @@
         const tile = e.target.closest("[data-bed-id]");
         if (tile) openBedModal(tile.dataset.bedId);
       });
+
+      // Poll every 10 seconds instead of WebSockets; pause when tab is hidden
+      setInterval(() => {
+        if (!document.hidden) renderBedMap();
+      }, 10000);
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) renderBedMap();
+      });
     }
 
     bootstrap();

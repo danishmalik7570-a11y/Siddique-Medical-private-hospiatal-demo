@@ -7,7 +7,7 @@ import { api } from "./core/api.js";
 import { auth } from "./core/auth.js";
 import { hydrateIcons } from "./core/icons.js";
 import { guardPage } from "./core/router-guard.js";
-import { store } from "./core/store.js";
+import { DEMO_MODE, store } from "./core/store.js";
 import { toast } from "./core/toast.js";
 import { escapeHTML, qsa } from "./core/utils.js";
 
@@ -119,7 +119,19 @@ async function setupTopbarUserAndImpersonation(user) {
   }
 }
 
+function renderDemoBanner() {
+  if (!DEMO_MODE || document.getElementById("demo-mode-banner")) return;
+  const banner = document.createElement("div");
+  banner.id = "demo-mode-banner";
+  banner.className = "demo-banner no-print";
+  banner.style.cssText =
+    "background:#0f172a;color:#f8fafc;text-align:center;font-size:0.75rem;font-weight:600;padding:0.3rem 0.75rem;letter-spacing:0.02em;border-bottom:1px solid #1e293b;";
+  banner.textContent = "Demo version, sample data only";
+  document.body.prepend(banner);
+}
+
 export async function initShell(options = {}) {
+  renderDemoBanner();
   const user = await guardPage(options);
   if (!user) return null;
 

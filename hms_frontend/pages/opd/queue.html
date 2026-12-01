@@ -517,6 +517,15 @@
           }
         }
       });
+
+      // Poll every 10 seconds instead of WebSockets; pause when tab is hidden
+      setInterval(() => {
+        if (!document.hidden) renderQueue();
+      }, 10000);
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) renderQueue();
+      });
     }
 
     bootstrap();

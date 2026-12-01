@@ -110,9 +110,25 @@
         : `<div style="color:#94a3b8;">Queue clear.</div>`;
     }
 
-    setInterval(() => {
+    function updateClock() {
+      if (document.hidden) return;
       document.getElementById("tv-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    }, 1000);
+    }
+
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    // Poll every 10 seconds instead of WebSockets; pause when tab is hidden
+    setInterval(() => {
+      if (!document.hidden) renderTv();
+    }, 10000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        updateClock();
+        renderTv();
+      }
+    });
 
     renderTv();
     hmsData.subscribeSync(renderTv);
