@@ -1,18 +1,40 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "bash build_files.sh",
-  "outputDirectory": "hms_frontend",
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 30,
-      "includeFiles": "hms_backend/**"
+  "services": {
+    "frontend": {
+      "root": "hms_frontend",
+      "outputDirectory": "."
+    },
+    "hms_backend": {
+      "root": "hms_backend",
+      "framework": "django",
+      "entrypoint": "config/wsgi.py"
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.py" },
-    { "source": "/admin/(.*)", "destination": "/api/index.py" },
-    { "source": "/admin", "destination": "/api/index.py" },
-    { "source": "/static/(.*)", "destination": "/api/index.py" }
+    {
+      "source": "/api/(.*)",
+      "destination": { "service": "hms_backend" }
+    },
+    {
+      "source": "/api",
+      "destination": { "service": "hms_backend" }
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": { "service": "hms_backend" }
+    },
+    {
+      "source": "/admin",
+      "destination": { "service": "hms_backend" }
+    },
+    {
+      "source": "/static/(.*)",
+      "destination": { "service": "hms_backend" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "frontend" }
+    }
   ]
 }
-
